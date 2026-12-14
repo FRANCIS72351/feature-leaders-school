@@ -81,7 +81,7 @@
         <div class="col-md-6 col-lg-4">
             <article class="media-card">
                 {% if item.media_type == 'photo' and item.static_file_path %}
-                <img class="media-thumb" src="{{ url_for('static', filename=item.static_file_path) }}" alt="{{ item.title }}">
+                <img class="media-thumb" src="{{ url_for('static', filename=item.static_file_path) }}" alt="{{ item.title }}" loading="lazy" decoding="async" onerror="this.onerror=null;this.style.display='none';">
                 {% elif item.media_type == 'video' %}
                     {% set embed = youtube_embed_url(item.external_url) if item.external_url else none %}
                     {% if embed %}

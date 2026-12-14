@@ -50,7 +50,7 @@
         {% for card in (staff_cards or cards) %}
         {% set is_ready = card.student.id in ready_ids %}
         <article class="staff-id-card">
-            <img class="staff-id-avatar" src="{{ card.photo_url or default_avatar_url }}" alt="{{ card.student.full_name }}">
+            <img class="staff-id-avatar" src="{{ card.photo_url or default_avatar_url }}" alt="{{ card.student.full_name }}" onerror="this.onerror=null;this.src='{{ default_avatar_url }}';">
             <div>
                 <p class="staff-id-name">{{ card.student.full_name }}</p>
                 <p class="staff-id-position">{{ card.position }}</p>

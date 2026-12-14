@@ -1,4 +1,5 @@
 {# VPA academic release cabinet. Expects release_folders_by_division, cabinet_mode ('grades'|'transcripts'). #}
+{% from 'macros/dashboard_ui.html' import folder_icon %}
 {% set cabinet_mode = cabinet_mode|default('grades') %}
 {% set open_class_id = open_class_id|default(none) %}
 {% set year_wide = year_wide|default(none) %}
@@ -33,6 +34,7 @@
         margin: 0; color: #002d62; font-size: 0.72rem; font-weight: 800;
         letter-spacing: 0.16em; text-transform: uppercase; white-space: nowrap;
     }
+    .vpa-division-label .dashboard-folder-icon { --folder-tint:#fff8e8; --folder-accent:#b8902f; }
     .vpa-kicker-line {
         flex: 1; height: 1px;
         background: linear-gradient(90deg, rgba(201, 162, 39, 0.65), transparent);
@@ -53,10 +55,17 @@
     .vpa-class-folder > summary::-webkit-details-marker { display: none; }
     .vpa-class-folder > summary::marker { content: ''; }
     .vpa-folder-icon {
+        --folder-tint: rgba(201, 162, 39, 0.22);
+        --folder-accent: #f3d56a;
         width: 2.15rem; height: 2.15rem; border-radius: 8px; flex-shrink: 0;
         background: rgba(201, 162, 39, 0.22); color: #f3d56a;
         display: inline-flex; align-items: center; justify-content: center;
     }
+    .vpa-class-folder > summary .dashboard-folder-glyph-open { display: none; }
+    .vpa-class-folder[open] > summary .dashboard-folder-glyph-closed { display: none; }
+    .vpa-class-folder[open] > summary .dashboard-folder-glyph-open { display: inline-block; }
+    .vpa-class-folder[open] > summary .vpa-folder-icon.dashboard-folder-icon { background: rgba(201, 162, 39, 0.3); border-color: rgba(201,162,39,.7); }
+    .btn-vpa-gold .dashboard-folder-icon { --folder-tint:rgba(201, 162, 39, 0.18); --folder-accent:#b8902f; }
     .vpa-folder-copy { min-width: 0; flex: 1; }
     .vpa-folder-copy .folder-name {
         display: block; font-weight: 800; font-size: 0.98rem; color: #fff;
@@ -264,7 +273,7 @@
         {% endfor %}
     {% else %}
         <div class="vpa-empty-class">
-            <i class="fas fa-folder-open"></i>
+            {{ folder_icon(is_open=true, size='compact') }}
             No class folders are mapped yet for this academic year.
         </div>
     {% endif %}
@@ -272,7 +281,7 @@
     {% if unassigned_folder %}
     <section class="vpa-division" data-division="unassigned">
         <div class="vpa-division-kicker">
-            <h6 class="vpa-division-label"><i class="fas fa-folder me-1"></i>Unassigned</h6>
+            <h6 class="vpa-division-label">{{ folder_icon(size='compact') }}Unassigned</h6>
             <span class="vpa-kicker-line"></span>
         </div>
         <div class="vpa-folder-grid">

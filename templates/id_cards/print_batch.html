@@ -230,7 +230,7 @@
             grid-template-columns: 20mm 1fr;
             gap: 1mm;
             align-items: start;
-            margin: 0 0 0.7mm;
+            margin: 0 0 0.55mm;
             font-size: 6.1pt;
             line-height: 1.2;
         }
@@ -567,7 +567,7 @@
         }
         .student-sign .cap {
             margin-top: 0.45mm;
-            font-size: 4.2pt;
+            font-size: 4.5pt;
             font-weight: 800;
             letter-spacing: 0.08em;
             text-transform: uppercase;
@@ -776,7 +776,6 @@
         {% set student = card.student %}
         {% set is_staff = card.card_kind == 'staff' %}
         {% set parent_name = card.parent_name or student.parent_guardian_name or student.guardian_name or (student.parent_user.full_name if student.parent_user else none) %}
-        {% set phone = (student.telephone_number if is_staff else student.parent_phone) or brand.phones %}
         <div class="card-pair{% if is_staff %} staff-pair{% endif %}">
             {% if is_staff %}
             <article class="id-card front staff-front" aria-label="Staff ID front">
@@ -794,7 +793,7 @@
                 <div class="staff-body">
                     <div class="staff-address">{{ brand.full_address }}</div>
                     <div class="staff-photo">
-                        <img src="{{ card.photo_url or student.photo_url }}" alt="{{ student.full_name }}" decoding="async"{% if loop.index > 2 %} loading="lazy"{% endif %}>
+                        <img src="{{ card.photo_url or student.photo_url }}" alt="{{ student.full_name }}" decoding="async"{% if loop.index > 2 %} loading="lazy"{% endif %} onerror="this.onerror=null;this.src='{{ default_avatar_url }}';">
                     </div>
                     <div class="staff-name">{{ student.full_name }}</div>
                     <div class="staff-position">{{ card.position or 'Staff' }}</div>
@@ -802,7 +801,7 @@
                     <div class="staff-chip">{{ card.staff_id or '—' }}</div>
                     <div class="staff-sign">
                         {% if card.signature_url %}
-                        <img src="{{ card.signature_url }}" alt="Signature" decoding="async" loading="lazy">
+                        <img src="{{ card.signature_url }}" alt="Signature" decoding="async" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden';">
                         {% else %}
                         <div class="mark">{{ card.signature_mark or student.full_name }}</div>
                         {% endif %}
@@ -823,25 +822,24 @@
                 <div class="sunburst" aria-hidden="true"></div>
                 <div class="photo-wrap">
                     <div class="photo-ring">
-                        <img src="{{ card.photo_url or student.photo_url }}" alt="{{ student.full_name }}" decoding="async"{% if loop.index > 2 %} loading="lazy"{% endif %}>
+                        <img src="{{ card.photo_url or student.photo_url }}" alt="{{ student.full_name }}" decoding="async"{% if loop.index > 2 %} loading="lazy"{% endif %} onerror="this.onerror=null;this.src='{{ default_avatar_url }}';">
                     </div>
                 </div>
                 <div class="navy-band" aria-hidden="true"></div>
                 <div class="front-body">
                     <div class="id-row"><span class="lbl">Student Name:</span><span class="val">{{ student.full_name }}</span></div>
-                    <div class="id-row parent-row"><span class="lbl">Parent / Guardian:</span><span class="val">{{ parent_name or '—' }}</span></div>
+                    <div class="id-row parent-row"><span class="lbl">Parent/Guardian:</span><span class="val">{{ parent_name or '—' }}</span></div>
                     <div class="id-row"><span class="lbl">Student ID:</span><span class="val">{{ student.student_id }}</span></div>
                     <div class="id-row"><span class="lbl">Class:</span><span class="val">{{ card.class_label or (klass.name if klass else '—') }}</span></div>
-                    <div class="id-row"><span class="lbl">Phone:</span><span class="val">{{ phone or '—' }}</span></div>
                     {% if display_year %}
                     <div class="id-row"><span class="lbl">Session:</span><span class="val">{{ display_year.name }}</span></div>
                     {% endif %}
                 </div>
                 <div class="student-sign">
                     {% if card.signature_url %}
-                    <img src="{{ card.signature_url }}" alt="Holder signature" decoding="async" loading="lazy">
+                    <img src="{{ card.signature_url }}" alt="Holder signature" decoding="async" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden';">
                     {% elif student.signature_url %}
-                    <img src="{{ student.signature_url }}" alt="Holder signature" decoding="async" loading="lazy">
+                    <img src="{{ student.signature_url }}" alt="Holder signature" decoding="async" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden';">
                     {% else %}
                     <div class="mark">{{ student.official_signature_mark or student.full_name }}</div>
                     {% endif %}
@@ -863,7 +861,7 @@
                 {% if liberia_seal_url %}
                 <div class="back-seal-wrap">
                     <div class="back-seal-plate">
-                        <img src="{{ liberia_seal_url }}" alt="Republic of Liberia coat of arms" decoding="async"{% if loop.index > 2 %} loading="lazy"{% endif %}>
+                        <img src="{{ liberia_seal_url }}" alt="Republic of Liberia coat of arms" decoding="async"{% if loop.index > 2 %} loading="lazy"{% endif %} onerror="this.onerror=null;this.style.visibility='hidden';">
                     </div>
                 </div>
                 {% endif %}
@@ -886,7 +884,7 @@
                     <div class="principal-kicker">Issuing authority</div>
                     <div class="principal-sig">
                         {% if principal_signature_url %}
-                        <img src="{{ principal_signature_url }}" alt="Proprietor signature" decoding="async" loading="lazy">
+                        <img src="{{ principal_signature_url }}" alt="Proprietor signature" decoding="async" loading="lazy" onerror="this.onerror=null;this.style.visibility='hidden';">
                         {% else %}
                         Emmanuel K. Agyei, Jr.
                         {% endif %}
@@ -895,7 +893,7 @@
                 </div>
                 {% if card.qr_code_data_uri %}
                 <div class="back-qr">
-                    <img src="{{ card.qr_code_data_uri }}" alt="Student portal QR code"{% if card.portal_path %} data-portal-path="{{ card.portal_path }}"{% endif %}>
+                    <img src="{{ card.qr_code_data_uri }}" alt="Student portal QR code"{% if card.portal_path %} data-portal-path="{{ card.portal_path }}"{% endif %} onerror="this.onerror=null;this.style.visibility='hidden';">
                     <div class="qr-caption">Scan for portal</div>
                 </div>
                 {% endif %}

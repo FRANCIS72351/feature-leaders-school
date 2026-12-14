@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'macros/dashboard_ui.html' import folder_icon %}
 {% block title %}Class & Space Allocation Terminal{% endblock %}
 {% block content %}
 
@@ -536,7 +537,7 @@
                             {% else %}
                             <tr>
                                 <td colspan="3" class="text-center py-5 text-blue">
-                                    <i class="fas fa-folder-open fa-2x mb-2 d-block opacity-25"></i> No active institutional classes provisioned in this matrix.
+                                    {{ folder_icon(is_open=true) }}<span class="d-block mt-2">No active institutional classes provisioned in this matrix.</span>
                                 </td>
                             </tr>
                             {% endfor %}

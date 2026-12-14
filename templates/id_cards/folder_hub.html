@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'macros/dashboard_ui.html' import folder_icon %}
 {% block title %}Student ID Cards{% endblock %}
 {% block content %}
 <style>
@@ -50,6 +51,7 @@
     .btn-print-ids { background: #c82828; color: #fff; }
     .btn-download-ids { background: #002d62; color: #c9a227; border: 1px solid #c9a227; }
     .btn-open-roster { background: #fff; color: #c82828; border: 1px solid #c82828; }
+    .btn-open-roster .dashboard-folder-icon { --folder-tint:#fff1f0; --folder-accent:#c82828; }
 </style>
 
 <div class="container py-4 id-hub">
@@ -68,7 +70,7 @@
 
     <p class="mb-3">
         <a href="{{ url_for('dashboard') }}#student-roster" class="btn btn-sm btn-outline-secondary">
-            <i class="fas fa-folder-open me-1"></i> Open class folders
+            {{ folder_icon(size='compact') }} Open class folders
         </a>
         <a href="{{ url_for('staff_id_cards_folder') }}" class="btn btn-sm btn-outline-danger ms-2">
             <i class="fas fa-user-tie me-1"></i> Staff &amp; Teacher IDs
@@ -87,7 +89,7 @@
                     <div class="id-class-meta">{{ stats.total }} {{ 'student' if stats.total == 1 else 'students' }}</div>
                     <div class="id-ready{% if not stats.ready %} none{% endif %}">{{ stats.ready }} ready</div>
                     <div class="id-class-actions">
-                        <a class="btn-open-roster" href="{{ url_for('dashboard') }}#folder-{{ klass.id }}">Folder</a>
+                        <a class="btn-open-roster dashboard-folder-link" href="{{ url_for('dashboard') }}#folder-{{ klass.id }}">{{ folder_icon(size='compact') }}Folder</a>
                         {% if stats.ready %}
                         <a class="btn-print-ids" href="{{ url_for('print_class_id_cards', class_id=klass.id) }}" target="_blank" rel="noopener">Print IDs</a>
                         <form method="post" action="{{ url_for('refresh_class_id_photos', class_id=klass.id) }}" style="flex:1;margin:0;">

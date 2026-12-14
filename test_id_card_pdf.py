@@ -129,6 +129,22 @@ class IdCardPdfTestCase(unittest.TestCase):
         )
         drawn = _pdf_content_text(buf.getvalue())
         self._assert_front_and_back_headers(drawn)
+        self.assertNotIn(b'Phone:', drawn)
+        self.assertIn(b'Session:', drawn)
+        self.assertIn(b'Parent/Guardian:', drawn)
+        self.assertIn(b"HOLDER'S SIGNATURE", drawn)
+
+    def test_student_print_template_omits_phone_row(self):
+        from pathlib import Path
+
+        html = Path(__file__).with_name('templates').joinpath(
+            'id_cards',
+            'print_batch.html',
+        ).read_text(encoding='utf-8')
+        self.assertNotIn('class="lbl">Phone:', html)
+        self.assertIn('class="lbl">Parent/Guardian:', html)
+        self.assertIn('class="student-sign"', html)
+        self.assertIn('class="lbl">Session:', html)
 
     def test_staff_pdf_front_is_school_name_back_is_republic(self):
         staff = SimpleNamespace(
@@ -436,7 +452,7 @@ class IdCardPdfTestCase(unittest.TestCase):
         drawn = _pdf_content_text(payload)
         self.assertTrue(payload.startswith(b'%PDF'))
         self.assertIn(b'Agnes Kollie', drawn)
-        self.assertIn(b'Parent / Guardian:', drawn)
+        self.assertIn(b'Parent/Guardian:', drawn)
         self.assertEqual(resolve_id_card_parent_name(student, card), 'Agnes Kollie')
 
     def test_print_payload_includes_guardian_name(self):

@@ -106,7 +106,7 @@
                  alt="Future Leaders Preparatory Academy Logo" 
                  class="me-md-3" 
                  style="max-height: 65px; width: auto;" 
-                 onerror="this.onerror=null;this.src='{{ school_logo_url }}';">
+                 onerror="this.onerror=function(){this.style.visibility='hidden'};this.src='{{ url_for('static', filename='icons/icon-192.png') }}';">
             <div class="text-start">
                 <h2 class="fw-bold mb-0" style="color: #dc2626 !important;">Future Leaders Preparatory Academy</h2>
                 <span class="badge px-2 py-1 fw-semibold" style="background-color: var(--flpa-red); color: white;">Academy Contact</span>

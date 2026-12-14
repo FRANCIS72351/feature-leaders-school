@@ -35,7 +35,7 @@
       {{ form.photo.label(class="form-label fw-semibold") }}
       {{ form.photo(class="form-control") }}
       <div class="form-text">Automatically cropped to a square ID-card photo.</div>
-      <img src="{{ leader.photo_url }}" class="mt-2 rounded-circle" width="120" height="120" alt="Current photo" style="object-fit:cover;aspect-ratio:1/1;overflow:hidden;" onerror="this.onerror=null;this.src='{{ default_avatar_url }}';">
+      <img src="{{ leader.photo_url }}" class="mt-2 rounded-circle" width="120" height="120" alt="Current photo" style="object-fit:cover;aspect-ratio:1/1;overflow:hidden;" onerror="this.onerror=function(){this.style.visibility='hidden'};this.alt='Default avatar';this.style.objectFit='contain';this.src='{{ url_for('static', filename='images/default-avatar.png') }}';">
     </div>
 
     <button type="submit" class="btn btn-primary">{{ form.submit.label.text }}</button>

@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'macros/dashboard_ui.html' import folder_icon %}
 {% block title %}Alumni Portal — Class of {{ graduation_year.name if graduation_year else 'Graduates' }}{% endblock %}
 
 {% block content %}
@@ -124,7 +125,7 @@
     }
 </style>
 
-<div class="alumni-shell">
+<div class="alumni-shell dashboard-ui">
     <div class="alumni-card">
         <div class="alumni-header">
             <div class="alumni-badge-icon">
@@ -182,7 +183,7 @@
             </div>
 
             <div class="alumni-section alumni-actions">
-                <h3><i class="fas fa-folder-open text-cyan me-2"></i>Your Records</h3>
+                <h3 class="dashboard-folder-link">{{ folder_icon(size='compact') }}Your Records</h3>
                 <div class="d-flex flex-wrap gap-2">
                     {% if transcript_released %}
                     <a class="btn btn-alumni-primary" href="{{ url_for('transcript', student_id=student.id) }}{% if display_year %}?academic_year_id={{ display_year.id }}{% endif %}">

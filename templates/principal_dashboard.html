@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'macros/dashboard_ui.html' import folder_icon %}
 {% block title %}Principal Executive Management Terminal{% endblock %}
 {% block content %}
 
@@ -786,7 +787,7 @@
 </style>
 {% include 'partials/roster_status_styles.html' %}
 
-<div class="container-fluid py-4 px-md-4 principal-terminal pro-dashboard">
+<div class="container-fluid py-4 px-md-4 principal-terminal pro-dashboard dashboard-ui">
     {% set year_param = {'academic_year_id': display_year.id} if display_year else {} %}
 
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center mb-4 pb-3 border-bottom border-secondary border-opacity-10 fade-glide-in">
@@ -996,7 +997,7 @@
 
                     <a href="{{ url_for('staff_folders') }}" class="btn-command cmd-emerald text-decoration-none">
                         <div class="d-flex align-items-center w-100">
-                            <div class="cmd-icon-box text-emerald me-3"><i class="fas fa-folder-open fa-lg"></i></div>
+                            <div class="me-3">{{ folder_icon() }}</div>
                             <div>
                                 <div class="fw-bold text-white small">Staff Folders</div>
                                 <div class="cmd-desc text-blue small" style="font-size:0.75rem;">Open one employee and review their full record</div>
@@ -1150,7 +1151,7 @@
                                 <span class="vault-stat-pill text-rose"><i class="fas fa-ban me-1"></i>{{ unallocated_portfolio.suspended_count }} suspended</span>
                                 {% endif %}
                             </div>
-                            <div class="small text-amber mt-3 fw-semibold"><i class="fas fa-folder-open me-1.5"></i>Review unassigned students</div>
+                            <div class="small text-amber mt-3 fw-semibold dashboard-folder-link">{{ folder_icon(size='compact') }}Review unassigned students</div>
                         </a>
                     </div>
                     {% endif %}
@@ -1182,14 +1183,14 @@
                                 <span class="vault-stat-pill text-rose"><i class="fas fa-ban me-1"></i>{{ portfolio.suspended_count }} suspended</span>
                                 {% endif %}
                             </div>
-                            <div class="small text-cyan mt-3 fw-semibold"><i class="fas fa-folder-open me-1.5"></i>Open class &amp; search students</div>
+                            <div class="small text-cyan mt-3 fw-semibold dashboard-folder-link">{{ folder_icon(size='compact') }}Open class &amp; search students</div>
                         </a>
                     </div>
                     {% endfor %}
                     {% else %}
                     {% if not unallocated_portfolio %}
                     <div class="col-12 text-center py-5 text-white small">
-                        <i class="fas fa-folder-open opacity-25 me-1.5"></i><span style="color:#dc2626;">No classes match your filter. Try a different search or provision a class first.</span>
+                        {{ folder_icon(size='compact') }}<span style="color:#dc2626;">No classes match your filter. Try a different search or provision a class first.</span>
                     </div>
                     {% endif %}
                     {% endfor %}

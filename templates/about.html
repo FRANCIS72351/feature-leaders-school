@@ -16,8 +16,8 @@
     .about-page .premium-hero {
         border-radius: 24px;
         box-shadow: 0 20px 40px rgba(207, 45, 45, 0.14);
-        background: linear-gradient(rgba(207, 45, 45, 0.84), rgba(28, 34, 48, 0.92)), 
-                    url('{{ url_for("static", filename="images/background.png") }}') center/cover no-repeat !important;
+        background: linear-gradient(rgba(207, 45, 45, 0.84), rgba(28, 34, 48, 0.92)),
+                    url('{{ url_for("static", filename="images/background.png") }}') center/cover no-repeat #1c2230 !important;
     }
 
     /* Custom Check Icons Alignment */
@@ -192,7 +192,7 @@
             <div class="row align-items-center g-5">
                 <div class="col-lg-6" data-aos="fade-right">
                     <div class="position-relative">
-                        <img src="{{ url_for('static', filename='images/TIT.png') }}" alt="Future Leaders students on campus" class="img-fluid rounded-4 shadow-lg border">
+                        <img src="{{ url_for('static', filename='images/TIT.png') }}" alt="School group gathered on campus" class="img-fluid rounded-4 shadow-lg border" onerror="this.onerror=function(){this.style.visibility='hidden'};this.alt='School logo';this.style.objectFit='contain';this.src='{{ url_for('static', filename='images/LOGO.png') }}';">
                         <div class="position-absolute bottom-0 start-0 bg-primary text-white p-3 m-4 rounded-3 shadow d-none d-sm-block">
                             <span class="d-block fw-bold h5 mb-0">Built for Liberia</span>
                             <small class="opacity-75">Monrovia since 2015</small>
@@ -262,7 +262,7 @@
                 {% endif %}
             </div>
             
-            {% set default_leader_img = default_avatar_url %}
+            {% set default_leader_img = url_for('static', filename='images/default-avatar.png') %}
 
             {% for category in categories %}
             <div class="mb-5">
@@ -283,7 +283,7 @@
                                         alt="{{ leader.name }}"
                                         loading="lazy"
                                         decoding="async"
-                                        onerror="this.onerror=null;this.classList.add('is-placeholder');this.src='{{ default_leader_img }}';"
+                                        onerror="this.onerror=function(){this.style.visibility='hidden'};this.classList.add('is-placeholder');this.src='{{ default_leader_img }}';"
                                     >
                                     {% else %}
                                     <img
@@ -292,6 +292,7 @@
                                         alt="{{ leader.name }}"
                                         loading="lazy"
                                         decoding="async"
+                                        onerror="this.style.visibility='hidden';"
                                     >
                                     {% endif %}
                                 </div>

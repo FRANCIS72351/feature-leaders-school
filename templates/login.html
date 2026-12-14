@@ -7,7 +7,8 @@
     background:
       linear-gradient(rgba(248, 240, 232, 0.72), rgba(247, 241, 235, 0.84)),
       radial-gradient(circle at top left, rgba(16, 24, 32, 0.16), transparent 34%),
-      url("{{ url_for('static', filename='images/background.png') }}") center/cover fixed no-repeat;
+      url("{{ url_for('static', filename='images/background.png') }}") center/cover fixed no-repeat,
+      linear-gradient(135deg, #f8fafc, #e8f1f3);
     min-height: 100vh;
     margin: 0;
   }
@@ -63,8 +64,8 @@
     margin: 0 auto 1rem;
     border: 1px solid rgba(16, 24, 32, 0.16);
     background:
-      linear-gradient(rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.04)),
-      url("{{ url_for('static', filename='images/background.png') }}") center/cover no-repeat;
+      url("{{ url_for('static', filename='images/background.png') }}") center/cover no-repeat,
+      linear-gradient(135deg, #dcebed, #f8fafc);
     box-shadow: 0 10px 30px rgba(16, 24, 32, 0.14);
   }
 
@@ -153,7 +154,7 @@
     </div>
 
     <!-- LOGO -->
-    <img src="{{ url_for('static', filename='images/LOGO.png') }}" alt="Future Leaders Preparatory Academy logo" class="logo" onerror="this.onerror=null;this.src='{{ school_logo_url }}';">
+    <img src="{{ url_for('static', filename='images/LOGO.png') }}" alt="Future Leaders Preparatory Academy logo" class="logo" onerror="this.onerror=function(){this.style.visibility='hidden'};this.src='{{ url_for('static', filename='icons/icon-192.png') }}';">
 
     <h3 class="text-center login-title mb-2">{% if email_just_confirmed %}Email confirmed{% else %}Welcome Back{% endif %}</h3>
     <p class="text-center login-copy mb-4">

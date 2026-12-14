@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'macros/dashboard_ui.html' import folder_icon %}
 {% block title %}Staff Folders{% endblock %}
 {% block content %}
 <style>
@@ -14,8 +15,12 @@
     .staff-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:1rem; }
     .staff-folder-card { display:flex; gap:.9rem; background:#fff; border:1px solid #e2e8f0; border-top:4px solid #002d62; border-radius:12px; padding:1rem; text-decoration:none; color:inherit; box-shadow:0 6px 18px rgba(15,23,42,.06); transition:transform .12s ease, box-shadow .12s ease; }
     .staff-folder-card:hover { transform:translateY(-2px); box-shadow:0 12px 26px rgba(15,23,42,.12); color:inherit; }
+    .staff-folder-card:focus-visible { outline:3px solid #45b7c0; outline-offset:3px; }
     .staff-folder-card.inactive { border-top-color:#94a3b8; opacity:.75; }
     .staff-avatar { width:56px; height:56px; border-radius:50%; object-fit:cover; border:2px solid #dbe7f3; flex:0 0 auto; background:#f1f5f9; }
+    .staff-avatar-wrap { position:relative; flex:0 0 auto; align-self:flex-start; }
+    .staff-folder-marker { position:absolute; right:-.4rem; bottom:-.35rem; width:1.55rem; height:1.55rem; }
+    .staff-folder-marker .dashboard-folder-icon { --folder-tint:#eaf1f8; --folder-accent:#002d62; width:1.55rem; height:1.55rem; flex-basis:1.55rem; border-color:#cbdde0; box-shadow:0 2px 6px rgba(15,23,42,.16); }
     .staff-folder-name { font-weight:800; color:#002d62; margin:0; font-size:.98rem; line-height:1.25; }
     .staff-folder-role { color:#c82828; font-weight:700; font-size:.76rem; text-transform:uppercase; letter-spacing:.05em; margin:.15rem 0 .35rem; }
     .staff-folder-meta { color:#64748b; font-size:.8rem; margin:0; }
@@ -25,12 +30,13 @@
     .staff-chip.warn { background:#fffbeb; color:#92400e; border-color:#fde68a; }
     .staff-chip.off { background:#f8fafc; color:#94a3b8; }
     .staff-empty { background:#fff; border:1px dashed #cbd5e1; border-radius:12px; padding:2.5rem 1rem; text-align:center; color:#64748b; }
+    @media (prefers-reduced-motion: reduce) { .staff-folder-card { transition:none; } .staff-folder-card:hover { transform:none; } }
 </style>
 
 <div class="staff-folders-page">
     <div class="staff-folders-head">
         <div>
-            <h1 class="staff-folders-title"><i class="fas fa-folder-open me-2"></i>Staff Folders</h1>
+            <h1 class="staff-folders-title dashboard-folder-link">{{ folder_icon(size='compact') }}Staff Folders</h1>
             <p class="staff-folders-sub">Open an employee to review their employment record, school duties, payroll history, and filed papers.</p>
         </div>
         <div class="staff-stat-strip">
@@ -76,7 +82,10 @@
     <div class="staff-grid">
         {% for row in rows %}
         <a class="staff-folder-card {% if not row.user.is_active %}inactive{% endif %}" href="{{ url_for('staff_folder_detail', user_id=row.user.id) }}">
-            <img class="staff-avatar" src="{{ row.user.photo_url }}" alt="" onerror="this.onerror=null;this.style.visibility='hidden';">
+            <span class="staff-avatar-wrap">
+                <img class="staff-avatar" src="{{ row.user.photo_url }}" alt="" onerror="this.onerror=null;this.style.visibility='hidden';">
+                <span class="staff-folder-marker">{{ folder_icon(size='compact') }}</span>
+            </span>
             <div class="flex-grow-1 min-width-0">
                 <p class="staff-folder-name">{{ row.user.full_name }}</p>
                 <p class="staff-folder-role">{{ row.role_label }}</p>
@@ -93,7 +102,7 @@
     </div>
     {% else %}
     <div class="staff-empty">
-        <i class="fas fa-folder-open fa-2x mb-3 d-block text-muted"></i>
+        {{ folder_icon(is_open=true) }}
         <p class="mb-0">No staff folders match this filter.</p>
     </div>
     {% endif %}

@@ -176,7 +176,7 @@
             </div>
             <div class="id-preview">
                 {% if student.signature_url %}
-                <img src="{{ student.signature_url }}" alt="Signature">
+                <img src="{{ student.signature_url }}" alt="Signature" onerror="this.onerror=null;this.style.visibility='hidden';">
                 {% elif student.official_signature_mark %}
                 <div class="sig-mark">{{ student.official_signature_mark }}</div>
                 {% else %}
@@ -236,14 +236,14 @@
             <li class="student-doc-item">
                 <div class="student-doc-thumb">
                     {% if doc.is_image %}
-                    <img src="{{ url_for('view_registrar_student_document', student_id=student.id, document_id=doc.id) }}" alt="{{ doc.title }}" loading="lazy" decoding="async">
+                    <img src="{{ url_for('view_registrar_student_document', student_id=student.id, document_id=doc.id) }}" alt="{{ doc.title }}" loading="lazy" decoding="async" onerror="this.onerror=null;this.style.visibility='hidden';">
                     {% else %}
                     <i class="fas fa-file-pdf"></i>
                     {% endif %}
                 </div>
                 <div class="student-doc-meta">
                     <span class="doc-title">{{ doc.title }}</span>
-                    <span class="doc-sub">{{ doc.type_label }}{% if doc.created_at %} · {{ doc.created_at.strftime('%b %d, %Y') }}{% endif %}{% if doc.ocr_text %} · text indexed{% endif %}</span>
+                    <span class="doc-sub">{{ doc.type_label }}{% if doc.created_at %} · {{ doc.created_at.strftime('%b %d, %Y') }}{% endif %}{% if doc.has_ocr_text %} · text indexed{% endif %}</span>
                 </div>
                 <div class="student-doc-item-actions">
                     <a href="{{ url_for('view_registrar_student_document', student_id=student.id, document_id=doc.id) }}" target="_blank" rel="noopener">Open</a>

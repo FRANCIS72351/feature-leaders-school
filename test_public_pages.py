@@ -1,4 +1,5 @@
 """Public homepage, about, and contact copy."""
+from pathlib import Path
 import unittest
 
 from app import app
@@ -67,6 +68,33 @@ class PublicPagesTestCase(unittest.TestCase):
         response = self.client.get('/login')
         self.assertEqual(response.status_code, 200)
         self.assertIn('Sign In', response.get_data(as_text=True))
+
+    def test_public_page_images_exist_with_exact_case(self):
+        pages = {
+            '/': ('background.png', 'TIT.png', 'slider1.png', 'slider2.png', 'LOGO.png'),
+            '/about': ('background.png', 'TIT.png', 'LOGO.png'),
+            '/login': ('background.png', 'LOGO.png'),
+        }
+        asset_names = {path.name for path in (Path(app.static_folder) / 'images').iterdir()}
+        for page, filenames in pages.items():
+            with self.subTest(page=page):
+                response = self.client.get(page)
+                self.assertEqual(response.status_code, 200)
+                body = response.get_data(as_text=True)
+                self.assertNotIn('campus-illustration.svg', body)
+                for filename in filenames:
+                    self.assertIn(filename, asset_names)
+                    url = f'/static/images/{filename}'
+                    self.assertIn(url, body)
+                    image = self.client.get(url)
+                    self.assertEqual(image.status_code, 200)
+                    self.assertTrue(image.mimetype.startswith('image/'))
+                    image.close()
+
+        for url in ('/static/icons/icon-192.png', '/static/images/default-avatar.png'):
+            image = self.client.get(url)
+            self.assertEqual(image.status_code, 200)
+            image.close()
 
     def test_footer_uses_leaders_tagline(self):
         response = self.client.get('/')

@@ -4,7 +4,7 @@
 
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/grading_hub.css') }}?v=20261120">
-<div class="student-dashboard py-4">
+<div class="student-dashboard py-4 dashboard-ui">
     <div class="container-fluid student-layout px-3 px-md-4 pro-dashboard">
 
         <div class="student-header card border-0 shadow-sm mb-4">
@@ -83,7 +83,7 @@
                             {% if qr_code_data_uri %}
                             <div class="student-qr-card mt-3 p-3 rounded-3 border border-secondary border-opacity-25 text-center">
                                 <div class="text-muted small text-uppercase mb-2"><i class="fas fa-qrcode me-1"></i>Digital ID — Scan to Verify</div>
-                                <img src="{{ qr_code_data_uri }}" alt="Student verification QR code" class="img-fluid rounded" style="max-width: 160px; background: #fff; padding: 8px;">
+                                <img src="{{ qr_code_data_uri }}" alt="Student verification QR code" class="img-fluid rounded" style="max-width: 160px; background: #fff; padding: 8px;" onerror="this.onerror=null;this.style.visibility='hidden';">
                                 {% if student_verify_url %}
                                 <div class="mt-2">
                                     <a href="{{ student_verify_url }}" class="small text-cyan" target="_blank" rel="noopener">Open verification page</a>

@@ -1,0 +1,75 @@
+{% from 'macros/dashboard_ui.html' import page_header %}
+<header class="dashboard-topbar">
+    <button class="dashboard-sidebar-toggle" type="button" aria-controls="dashboardSidebar" aria-expanded="true" aria-label="Collapse dashboard navigation" data-dashboard-toggle>
+        <i class="fas fa-bars" aria-hidden="true"></i>
+    </button>
+    <div class="dashboard-topbar-context">
+        {{ page_header(dashboard_title|default(dashboard_role_label|default(current_user.role|title) ~ ' workspace'), 'School operations at a glance', dashboard_role_label|default(current_user.role|title)) }}
+    </div>
+    <div class="dashboard-topbar-meta">
+        {% set dashboard_years = years|default(past_years|default(all_years|default([]))) %}
+        {% if display_year and dashboard_years %}
+        <form method="get" action="{{ request.path }}" class="dashboard-year-form">
+            {% for key, value in request.args.items(multi=True) if key != 'academic_year_id' %}
+            <input type="hidden" name="{{ key }}" value="{{ value }}">
+            {% endfor %}
+            <label class="dashboard-year-label" for="dashboardAcademicYear">
+                <i class="fas fa-calendar-alt" aria-hidden="true"></i>
+                <span class="visually-hidden">Academic year</span>
+            </label>
+            <select id="dashboardAcademicYear" name="academic_year_id" aria-label="Academic year" onchange="this.form.submit()">
+                {% for year in dashboard_years %}
+                <option value="{{ year.id }}" {% if year.id == display_year.id %}selected{% endif %}>
+                    {{ year.name }}{% if year.is_active %} (Active){% endif %}
+                </option>
+                {% endfor %}
+            </select>
+        </form>
+        {% elif display_year %}
+        <span class="dashboard-year-label"><i class="fas fa-calendar-alt" aria-hidden="true"></i><span>{{ display_year.name }}</span>{% if display_year.is_active %}<span class="dashboard-year-active">Active</span>{% endif %}</span>
+        {% endif %}
+        <a class="dashboard-user-link" href="{{ url_for('account_settings') }}" aria-label="Account settings for {{ current_user.full_name or current_user.email }}">
+            <img src="{{ current_user.photo_url }}" alt="" onerror="this.onerror=null;this.src='{{ default_avatar_url }}';">
+            <span>{{ current_user.full_name or current_user.email }}</span>
+        </a>
+    </div>
+</header>
+<script>
+    (function () {
+        var shell = document.querySelector('.dashboard-app-shell');
+        var toggle = document.querySelector('[data-dashboard-toggle]');
+        var backdrop = document.querySelector('[data-dashboard-close]');
+        var sidebar = document.getElementById('dashboardSidebar');
+        if (!shell || !toggle || !sidebar) return;
+
+        function setOpen(open) {
+            var mobile = window.matchMedia('(max-width: 900px)').matches;
+            shell.classList.toggle('is-open', mobile && open);
+            shell.classList.toggle('is-collapsed', !mobile && !open);
+            sidebar.setAttribute('aria-hidden', String(mobile && !open));
+            sidebar.inert = mobile && !open;
+            toggle.setAttribute('aria-expanded', String(open));
+            toggle.setAttribute('aria-label', open ? 'Collapse dashboard navigation' : 'Expand dashboard navigation');
+        }
+
+        setOpen(!window.matchMedia('(max-width: 900px)').matches);
+        toggle.addEventListener('click', function () {
+            var mobile = window.matchMedia('(max-width: 900px)').matches;
+            var open = mobile ? !shell.classList.contains('is-open') : shell.classList.contains('is-collapsed');
+            setOpen(open);
+        });
+        if (backdrop) backdrop.addEventListener('click', function () {
+            setOpen(false);
+            toggle.focus();
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && shell.classList.contains('is-open')) {
+                setOpen(false);
+                toggle.focus();
+            }
+        });
+        window.addEventListener('resize', function () {
+            setOpen(!window.matchMedia('(max-width: 900px)').matches);
+        });
+    }());
+</script>

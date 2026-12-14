@@ -122,7 +122,7 @@
     }
 </style>
 
-<div class="container-fluid biz-shell py-4 px-md-4 pro-dashboard">
+<div class="container-fluid biz-shell py-4 px-md-4 pro-dashboard dashboard-ui">
     {% set year_param = {'academic_year_id': display_year.id} if display_year else {} %}
     {% set user_role = (current_user.role or '')|lower %}
     {% if user_role == 'principal' %}

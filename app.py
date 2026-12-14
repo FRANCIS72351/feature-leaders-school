@@ -81,13 +81,14 @@ from utils import (
 )
 from io import BytesIO, StringIO
 from sqlalchemy import event, func, text, or_, case
-from sqlalchemy.orm import Session as SASession, joinedload, selectinload
+from sqlalchemy.orm import Session as SASession, aliased, joinedload, load_only, selectinload
 from sqlalchemy.exc import IntegrityError
 from werkzeug.utils import secure_filename
 from werkzeug.security import generate_password_hash, check_password_hash
 from models import Student, AcademicYear, Class, BusinessTransaction, StudentPayment, SchoolFee
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime, date, timezone, timedelta
+from time import perf_counter
 import csv
 import glob
 import json
@@ -2984,14 +2985,14 @@ def _student_period_average(student, academic_year):
         student_id=student.id,
         academic_year_id=academic_year.id,
         submitted=True,
-    ).all()
+    ).filter(Grade.is_summer_school.is_(False)).all()
     scores = [g.score for g in grades if g.score is not None]
     if not scores:
         draft = Grade.query.filter_by(
             student_id=student.id,
             academic_year_id=academic_year.id,
             submitted=False,
-        ).all()
+        ).filter(Grade.is_summer_school.is_(False)).all()
         scores = [g.score for g in draft if g.score is not None]
     if not scores:
         return None
@@ -3180,7 +3181,10 @@ def _grade_period_number(grade):
 
 def find_grade_record(student_id, subject_name, period, class_id=None, academic_year_id=None):
     """Find an existing grade row for a student/subject/period."""
-    query = Grade.query.filter_by(student_id=student_id)
+    query = Grade.query.filter_by(
+        student_id=student_id,
+        is_summer_school=False,
+    )
     if academic_year_id is not None:
         query = query.filter_by(academic_year_id=academic_year_id)
 
@@ -3406,7 +3410,7 @@ def _component_score_maps_for_student(student, display_year):
     grades = Grade.query.filter_by(
         student_id=student.id,
         academic_year_id=display_year.id,
-    ).all()
+    ).filter(Grade.is_summer_school.is_(False)).all()
     for grade in grades:
         period = grade.marking_period or normalize_grade_period(grade.period)
         subject_key = subject_match_key(grade.subject or grade.subject_name)
@@ -3879,7 +3883,7 @@ def _class_id_from_year_enrollment(student_id, academic_year_id):
                 student_id=student_id,
                 academic_year_id=academic_year_id,
                 class_id=enrollment.class_id,
-            ).first()
+            ).filter(Grade.is_summer_school.is_(False)).first()
             if has_year_grades:
                 return enrollment.class_id
     except Exception:
@@ -4057,7 +4061,9 @@ def get_class_subjects_for_student(student, academic_year_id=None):
     for assessment in Assessment.query.filter_by(klass_id=class_id).all():
         if assessment.subject_name:
             subjects.add(assessment.subject_name)
-    for grade in Grade.query.filter_by(student_id=student.id).all():
+    for grade in Grade.query.filter_by(
+        student_id=student.id,
+    ).filter(Grade.is_summer_school.is_(False)).all():
         name = grade.subject_name or grade.subject
         if name:
             subjects.add(name)
@@ -4252,7 +4258,10 @@ def build_student_academic_portal(student, display_year, selected_subject=None, 
     for assessment in assessments:
         if assessment.subject_name:
             raw_subjects.add(assessment.subject_name)
-    for grade in Grade.query.filter_by(student_id=student.id, academic_year_id=year_id).all():
+    for grade in Grade.query.filter_by(
+        student_id=student.id,
+        academic_year_id=year_id,
+    ).filter(Grade.is_summer_school.is_(False)).all():
         name = grade.subject_name or grade.subject
         if name:
             raw_subjects.add(name)
@@ -4364,7 +4373,11 @@ def build_student_academic_portal(student, display_year, selected_subject=None, 
 
 def official_grade_records(student_id, academic_year_id=None, *, approved_only=False):
     """Grades that may appear on official report cards."""
-    query = Grade.query.filter_by(student_id=student_id, submitted=True)
+    query = Grade.query.filter_by(
+        student_id=student_id,
+        submitted=True,
+        is_summer_school=False,
+    )
     if academic_year_id:
         query = query.filter_by(academic_year_id=academic_year_id)
     grades = query.all()
@@ -4446,7 +4459,7 @@ def class_period_has_submitted_grades(academic_year_id, class_id, period):
         class_id=class_id,
         academic_year_id=academic_year_id,
         submitted=True,
-    ).all():
+    ).filter(Grade.is_summer_school.is_(False)).all():
         if _grade_release_period(grade) == period:
             return True
     return False
@@ -5200,10 +5213,10 @@ def build_report_card_structured_data(
     When approved_only is True, only VPA-approved marking periods appear. Later
     pending periods stay blank and are named in awaiting_vpa_note.
 
-    view_period renders a single approved marking period — no semester or yearly
-    averages and no promotion statement, since neither can be computed from one
-    period. semester renders one released semester. Neither set is the year-end
-    report card.
+    view_period renders grades through the selected marking period — no semester
+    or yearly averages and no promotion statement. Student views still exclude
+    periods that have not been approved. semester renders one released semester.
+    Neither set is the year-end report card.
     """
     empty = {
         'student_name': '',
@@ -5252,7 +5265,11 @@ def build_report_card_structured_data(
     if view_period in range(1, 9):
         scope = 'period'
         cumulative = False
-        visible_periods = ({view_period} & approved) if approved_only else {view_period}
+        period_order = [period_num for period_num, _label in GRADING_PERIODS]
+        selected_index = period_order.index(view_period)
+        visible_periods = set(period_order[:selected_index + 1])
+        if approved_only:
+            visible_periods &= approved
         scope_label = grading_period_label(view_period)
     elif semester in (1, 2):
         scope = 'semester'
@@ -6080,7 +6097,7 @@ def compile_student_dashboard_context(student, display_year, request_args=None, 
         grades = Grade.query.filter_by(
             student_id=student.id,
             academic_year_id=display_year.id,
-        ).all()
+        ).filter(Grade.is_summer_school.is_(False)).all()
 
     class_notices = []
     resolved_class_id = get_student_class_id(student, year_id) if student else None
@@ -6730,6 +6747,14 @@ def ensure_legacy_sqlite_schema():
             "class_id": "INTEGER",
             "marking_period": "INTEGER",
             "component_scores": "TEXT",
+            "entered_by_user_id": "INTEGER",
+            "entered_by_role": "VARCHAR(30)",
+            "entry_mode": "VARCHAR(20) NOT NULL DEFAULT 'teacher'",
+            "entered_by_id": "INTEGER",
+            "proxy_reason": "TEXT",
+            "is_summer_school": "BOOLEAN NOT NULL DEFAULT 0",
+            "summer_completion_status": "VARCHAR(20)",
+            "summer_completed_at": "DATETIME",
         },
         "assessments": {
             "subject_name": "VARCHAR(100)",
@@ -12222,8 +12247,8 @@ def teacher_dashboard():
         "sheet_title": "Teacher Dashboard",
         "status": "Active Session",
         "academic_year": "",
-        "logo_left": "images/logo1.png",
-        "logo_right": "images/logo2.png"
+        "logo_left": school_logo_static_url(),
+        "logo_right": school_logo_static_url()
     }
 
     try:
@@ -12334,7 +12359,7 @@ def teacher_dashboard():
                     class_id=grade_class_id,
                     subject=grade_subject,
                     academic_year_id=display_year.id,
-                ).all()
+                ).filter(Grade.is_summer_school.is_(False)).all()
                 for grade in existing_grades:
                     period_num = grade.marking_period or normalize_grade_period(grade.period)
                     if period_num == grade_period and grade.student_id in student_ids:
@@ -12901,7 +12926,7 @@ def principal_class_grading(class_id):
             class_id=class_id,
             subject=selected_subject,
             academic_year_id=active_year.id,
-        ).all()
+        ).filter(Grade.is_summer_school.is_(False)).all()
         for grade in existing_grades:
             period_num = grade.marking_period or normalize_grade_period(grade.period)
             if period_num == selected_period and grade.student_id in student_ids:
@@ -14055,7 +14080,7 @@ def manual_activity_grades(class_id):
             class_id=class_id,
             subject=selected_subject,
             academic_year_id=active_year.id,
-        ).all()
+        ).filter(Grade.is_summer_school.is_(False)).all()
         for grade in existing_grades:
             period_num = grade.marking_period or normalize_grade_period(grade.period)
             if period_num == selected_period and grade.student_id in student_ids:
@@ -16212,16 +16237,23 @@ def _latest_registration_payments_map(student_ids, academic_year_id=None):
     """Map student_id → latest registration payment (batched for roster folders)."""
     if not student_ids:
         return {}
-    query = StudentPayment.query.filter(
+    query = db.session.query(
+        StudentPayment.student_id,
+        func.max(StudentPayment.id).label('payment_id'),
+    ).filter(
         StudentPayment.student_id.in_(list(student_ids)),
         StudentPayment.description.ilike('%registration%'),
     )
     if academic_year_id:
         query = query.filter(StudentPayment.academic_year_id == academic_year_id)
-    latest = {}
-    for payment in query.order_by(StudentPayment.id.asc()).all():
-        latest[payment.student_id] = payment
-    return latest
+    latest_payments = query.group_by(StudentPayment.student_id).subquery()
+    return {
+        payment.student_id: payment
+        for payment in StudentPayment.query.join(
+            latest_payments,
+            StudentPayment.id == latest_payments.c.payment_id,
+        ).all()
+    }
 
 
 def _registration_fee_payment_description(payment_status=None, receipt_reference=None):
@@ -17862,45 +17894,107 @@ def _students_for_display_year(display_year, *, alumni_only=False, history_mode=
     return query.filter(~Student.status.in_(list(ALUMNI_STATUSES)))
 
 
-def _student_class_map_for_display_year(display_year, *, viewing_archived=False):
+def _student_class_map_for_display_year(
+    display_year,
+    *,
+    viewing_archived=False,
+    student_ids=None,
+    alumni_only=False,
+):
     """Map student_id -> class_id for roster and attendance (SQL, year-scoped)."""
     if not display_year:
         return {}
     year_id = display_year.id
     mapping = {}
+    scoped_ids = set(student_ids) if student_ids is not None else None
+    if scoped_ids == set():
+        return mapping
     if viewing_archived:
-        for sid, cid in (
-            db.session.query(Enrollment.student_id, Enrollment.class_id)
-            .filter(Enrollment.academic_year_id == year_id, Enrollment.class_id.isnot(None))
-            .all()
-        ):
+        enrollment_query = db.session.query(Enrollment.student_id, Enrollment.class_id).filter(
+            Enrollment.academic_year_id == year_id,
+            Enrollment.class_id.isnot(None),
+        )
+        grade_query = db.session.query(Grade.student_id, Grade.class_id).filter(
+            Grade.academic_year_id == year_id,
+            Grade.student_id.isnot(None),
+            Grade.class_id.isnot(None),
+        ).distinct()
+        if alumni_only:
+            roster_ids = _students_for_display_year(
+                display_year,
+                alumni_only=True,
+                history_mode=True,
+            ).with_entities(Student.id)
+            enrollment_query = enrollment_query.filter(Enrollment.student_id.in_(roster_ids))
+            grade_query = grade_query.filter(Grade.student_id.in_(roster_ids))
+        if scoped_ids is not None:
+            enrollment_query = enrollment_query.filter(Enrollment.student_id.in_(scoped_ids))
+            grade_query = grade_query.filter(Grade.student_id.in_(scoped_ids))
+        for sid, cid in enrollment_query.all():
             mapping[sid] = cid
-        for sid, cid in (
-            db.session.query(Grade.student_id, Grade.class_id)
-            .filter(
-                Grade.academic_year_id == year_id,
-                Grade.student_id.isnot(None),
-                Grade.class_id.isnot(None),
-            )
-            .distinct()
-            .all()
-        ):
+        for sid, cid in grade_query.all():
             mapping.setdefault(sid, cid)
-    for sid, cid in (
-        _students_for_display_year(display_year, history_mode=viewing_archived)
-        .filter(Student.klass_id.isnot(None))
-        .with_entities(Student.id, Student.klass_id)
-        .all()
-    ):
+    students_query = _students_for_display_year(
+        display_year,
+        alumni_only=alumni_only,
+        history_mode=viewing_archived,
+    ).filter(Student.klass_id.isnot(None))
+    if scoped_ids is not None:
+        students_query = students_query.filter(Student.id.in_(scoped_ids))
+    for sid, cid in students_query.with_entities(Student.id, Student.klass_id).all():
         mapping.setdefault(sid, cid)
     return mapping
 
 
-def _roster_sizes_for_display_year(display_year, *, viewing_archived=False):
+def _roster_sizes_for_display_year(
+    display_year,
+    *,
+    viewing_archived=False,
+    alumni_only=False,
+):
     """Count students per class for the display year."""
+    if not display_year:
+        return {}
+    if not viewing_archived:
+        students = _students_for_display_year(
+            display_year,
+            alumni_only=alumni_only,
+        )
+        sizes = {
+            class_id: count
+            for class_id, count in students.filter(
+                Student.klass_id.isnot(None),
+            ).with_entities(
+                Student.klass_id,
+                func.count(Student.id),
+            ).group_by(Student.klass_id).all()
+        }
+        missing_students = students.filter(
+            Student.klass_id.is_(None),
+        ).with_entities(Student.id).subquery()
+        latest_enrollment = db.session.query(
+            Enrollment.student_id.label('student_id'),
+            func.max(Enrollment.id).label('enrollment_id'),
+        ).filter(
+            Enrollment.academic_year_id == display_year.id,
+            Enrollment.class_id.isnot(None),
+            Enrollment.student_id.in_(db.select(missing_students.c.id)),
+        ).group_by(Enrollment.student_id).subquery()
+        for class_id, count in db.session.query(
+            Enrollment.class_id,
+            func.count(Enrollment.student_id),
+        ).join(
+            latest_enrollment,
+            Enrollment.id == latest_enrollment.c.enrollment_id,
+        ).group_by(Enrollment.class_id).all():
+            sizes[class_id] = sizes.get(class_id, 0) + count
+        return sizes
+
     sizes = {}
     for class_id in _student_class_map_for_display_year(
-        display_year, viewing_archived=viewing_archived,
+        display_year,
+        viewing_archived=viewing_archived,
+        alumni_only=alumni_only,
     ).values():
         if class_id:
             sizes[class_id] = sizes.get(class_id, 0) + 1
@@ -17951,23 +18045,35 @@ def _registrar_counts_for_year(display_year, *, viewing_archived=False):
         alumni_only=True,
         history_mode=viewing_archived,
     )
+    student_totals = active_students.with_entities(
+        func.count(Student.id),
+        func.coalesce(func.sum(case(
+            (Student.registration_type == 'New', 1),
+            else_=0,
+        )), 0),
+        func.coalesce(func.sum(case(
+            (Student.registration_type == 'Returning', 1),
+            else_=0,
+        )), 0),
+    ).one()
+    pending_registration = (
+        _students_pending_year_registration(display_year).count()
+        if not viewing_archived else 0
+    )
     return {
-        'students': active_students.count(),
-        'new_students': active_students.filter_by(registration_type='New').count(),
-        'returning_students': active_students.filter_by(registration_type='Returning').count(),
+        'students': student_totals[0],
+        'new_students': student_totals[1],
+        'returning_students': student_totals[2],
         'alumni': alumni_students.count(),
-        'pending_registration': (
-            _students_pending_year_registration(display_year).count()
-            if not viewing_archived else 0
-        ),
+        'pending_registration': pending_registration,
         'teachers': Teacher.query.count(),
         'classes': Class.query.count(),
         'payments': StudentPayment.query.filter_by(academic_year_id=year_id).count(),
     }
 
 
-def _build_homeroom_matrix():
-    klasses = Class.query.order_by(Class.name.asc()).all()
+def _build_homeroom_matrix(klasses=None):
+    klasses = klasses if klasses is not None else Class.query.order_by(Class.name.asc()).all()
     teacher_ids = {klass.teacher_id for klass in klasses if klass.teacher_id}
     teachers = {}
     if teacher_ids:
@@ -18060,29 +18166,24 @@ def _registrar_roster_class_for_student(student, display_year, *, viewing_archiv
     return None
 
 
-def _student_roster_search_haystack(student):
-    """Name, ID, and contact text used to find a student inside class folders."""
-    parent_user = getattr(student, 'parent_user', None)
-    user = getattr(student, 'user', None)
-    parts = [
-        getattr(student, 'full_name', None),
-        student.first_name,
-        student.last_name,
-        student.student_id,
-        student.parent_phone,
-        student.parent_email,
-        getattr(student, 'guardian_name', None),
-        getattr(parent_user, 'full_name', None) if parent_user else None,
-        getattr(user, 'email', None) if user else None,
-        getattr(user, 'telephone_number', None) if user else None,
-    ]
-    return ' '.join(str(part).strip() for part in parts if part).lower()
-
-
-def _student_matches_roster_search(student, needle):
-    if not needle:
-        return True
-    return needle in _student_roster_search_haystack(student)
+def _registrar_student_file_load_options():
+    return (
+        joinedload(Student.user),
+        joinedload(Student.parent_user),
+        joinedload(Student.assigned_class),
+        joinedload(Student.academic_year),
+        selectinload(Student.registry_documents).load_only(
+            StudentRegistryDocument.id,
+            StudentRegistryDocument.student_id,
+            StudentRegistryDocument.title,
+            StudentRegistryDocument.doc_type,
+            StudentRegistryDocument.original_filename,
+            StudentRegistryDocument.file_path,
+            StudentRegistryDocument.mime_type,
+            StudentRegistryDocument.created_at,
+            StudentRegistryDocument.has_ocr_text,
+        ),
+    )
 
 
 def _build_registrar_roster_folders(
@@ -18094,27 +18195,11 @@ def _build_registrar_roster_folders(
     search_student='',
     open_class_id=None,
     open_student_id=None,
+    page=1,
+    per_page=50,
+    class_counts=None,
 ):
     """File-explorer class folders with a nested folder per student."""
-    roster_students = []
-    if display_year:
-        roster_students = (
-            _students_for_display_year(
-                display_year,
-                alumni_only=alumni_only,
-                history_mode=viewing_archived,
-            )
-            .options(
-                joinedload(Student.user),
-                joinedload(Student.parent_user),
-                joinedload(Student.assigned_class),
-                joinedload(Student.academic_year),
-                selectinload(Student.registry_documents),
-            )
-            .order_by(Student.last_name.asc(), Student.first_name.asc())
-            .all()
-        )
-
     class_needle = (search_class or '').strip().lower()
     student_needle = (search_student or '').strip().lower()
     class_rows = list_assignable_registration_classes()
@@ -18129,20 +18214,123 @@ def _build_registrar_roster_folders(
     class_ids = {klass.id for klass in class_rows}
     class_by_id = {klass.id: klass for klass in class_rows}
     year_id = display_year.id if display_year else None
-    if viewing_archived and display_year:
-        sid_to_cid = _student_class_map_for_display_year(display_year, viewing_archived=True)
-    else:
-        sid_to_cid = {
-            student.id: student.klass_id
-            for student in roster_students
-            if student.klass_id
-        }
+
+    roster_query = _students_for_display_year(
+        display_year,
+        alumni_only=alumni_only,
+        history_mode=viewing_archived,
+    )
+    if student_needle:
+        student_user = aliased(User)
+        parent_user = aliased(User)
+        pattern = f'%{student_needle}%'
+        roster_query = roster_query.outerjoin(
+            student_user, Student.user_id == student_user.id,
+        ).outerjoin(
+            parent_user, Student.parent_id == parent_user.id,
+        ).filter(or_(
+            Student.first_name.ilike(pattern),
+            Student.last_name.ilike(pattern),
+            (Student.first_name + ' ' + Student.last_name).ilike(pattern),
+            Student.student_id.ilike(pattern),
+            Student.parent_phone.ilike(pattern),
+            Student.parent_email.ilike(pattern),
+            Student.guardian_name.ilike(pattern),
+            student_user.full_name.ilike(pattern),
+            student_user.email.ilike(pattern),
+            student_user.telephone_number.ilike(pattern),
+            parent_user.full_name.ilike(pattern),
+        ))
+
+    if class_needle:
+        if not class_ids:
+            roster_query = roster_query.filter(Student.id < 0)
+        else:
+            enrollment_ids = db.session.query(Enrollment.student_id).filter(
+                Enrollment.academic_year_id == year_id,
+                Enrollment.class_id.in_(class_ids),
+            )
+            class_conditions = [
+                Student.klass_id.in_(class_ids),
+                db.and_(
+                    Student.klass_id.is_(None),
+                    Student.id.in_(enrollment_ids),
+                ),
+            ]
+            if viewing_archived:
+                grade_ids = db.session.query(Grade.student_id).filter(
+                    Grade.academic_year_id == year_id,
+                    Grade.class_id.in_(class_ids),
+                    Grade.student_id.isnot(None),
+                )
+                class_conditions.append(Student.id.in_(grade_ids))
+            roster_query = roster_query.filter(or_(*class_conditions))
+
+    roster_order = (
+        Student.last_name.asc(),
+        Student.first_name.asc(),
+        Student.id.asc(),
+    )
+    total_records = roster_query.count()
+    total_pages = max(1, (total_records + per_page - 1) // per_page)
+    page = max(1, min(int(page or 1), total_pages))
+    if open_student_id:
+        target = roster_query.filter(
+            Student.id == open_student_id,
+        ).with_entities(Student.last_name, Student.first_name).first()
+        if target:
+            before_target = roster_query.filter(or_(
+                Student.last_name < target.last_name,
+                db.and_(
+                    Student.last_name == target.last_name,
+                    Student.first_name < target.first_name,
+                ),
+                db.and_(
+                    Student.last_name == target.last_name,
+                    Student.first_name == target.first_name,
+                    Student.id < open_student_id,
+                ),
+            )).count()
+            page = before_target // per_page + 1
+
+    roster_students = (
+        roster_query.options(
+            load_only(
+                Student.id,
+                Student.user_id,
+                Student.student_id,
+                Student.first_name,
+                Student.last_name,
+                Student.status,
+                Student.klass_id,
+                Student.id_card_ready,
+            ),
+            joinedload(Student.user).load_only(User.id, User.full_name),
+        )
+        .order_by(*roster_order)
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+    page_student_ids = [student.id for student in roster_students]
+    sid_to_cid = _student_class_map_for_display_year(
+        display_year,
+        viewing_archived=viewing_archived,
+        student_ids=page_student_ids,
+        alumni_only=alumni_only,
+    )
+    if not viewing_archived:
         missing_ids = [
-            student.id for student in roster_students if student.id not in sid_to_cid
+            student.id for student in roster_students
+            if student.id not in sid_to_cid
         ]
         if missing_ids and year_id:
             for sid, cid, _eid in (
-                db.session.query(Enrollment.student_id, Enrollment.class_id, Enrollment.id)
+                db.session.query(
+                    Enrollment.student_id,
+                    Enrollment.class_id,
+                    Enrollment.id,
+                )
                 .filter(
                     Enrollment.academic_year_id == year_id,
                     Enrollment.student_id.in_(missing_ids),
@@ -18161,8 +18349,6 @@ def _build_registrar_roster_folders(
     students_by_class = {klass.id: [] for klass in class_rows}
     unassigned = []
     for student in roster_students:
-        if not _student_matches_roster_search(student, student_needle):
-            continue
         klass = class_by_id.get(sid_to_cid.get(student.id))
         if klass and klass.id in class_ids:
             students_by_class[klass.id].append(student)
@@ -18182,7 +18368,7 @@ def _build_registrar_roster_folders(
             'grade_level': klass.grade_level,
             'stream': klass.stream,
             'division_label': division_label_for_class(klass),
-            'student_count': len(students),
+            'student_count': (class_counts or {}).get(klass.id, len(students)),
             'students': students,
             'klass': klass,
             'id_download_filename': id_cards_pdf_filename(klass, display_year),
@@ -18203,7 +18389,7 @@ def _build_registrar_roster_folders(
             'grade_level': klass.grade_level,
             'stream': klass.stream,
             'division_label': division_label_for_class(klass),
-            'student_count': len(students),
+            'student_count': (class_counts or {}).get(klass.id, len(students)),
             'students': students,
             'klass': klass,
             'id_download_filename': id_cards_pdf_filename(klass, display_year),
@@ -18224,35 +18410,25 @@ def _build_registrar_roster_folders(
                 open_class_id = folder['id']
                 break
 
-    receipt_map = _latest_registration_payments_map(
-        [student.id for student in roster_students],
-        academic_year_id=year_id,
-    )
-    for student in roster_students:
-        payment = receipt_map.get(student.id)
-        if payment:
-            student.registration_fee_status = _registration_receipt_meta(payment, student)['fee_status']
-        elif parse_currency_amount_optional(getattr(student, 'registration_fees', 0)) > 0:
-            student.registration_fee_status = 'Unpaid'
-
     return {
         'roster_folders': folders,
         'roster_folders_by_division': group_items_by_class(folders, lambda folder: folder['klass']),
         'unassigned_roster_students': unassigned,
+        'unassigned_roster_count': len(unassigned),
         'open_class_id': open_class_id,
         'open_student_id': open_student_id,
         'search_student': (search_student or '').strip(),
-        'registration_receipt_payments': receipt_map,
-        'roster_record_count': (
-            sum(folder['student_count'] for folder in folders) + len(unassigned)
-            if (class_needle or student_needle)
-            else len(roster_students)
-        ),
+        'roster_page': page,
+        'roster_pages': total_pages,
+        'roster_total_count': total_records,
+        'roster_per_page': per_page,
+        'roster_record_count': total_records,
     }
 
 
 def build_registrar_dashboard_context(form=None, search_class=None):
     """Shared template context for registrar dashboard and registration views."""
+    context_started = perf_counter()
     display_year, active_year, years, viewing_archived = resolve_dashboard_academic_year(
         session_key=REGISTRAR_YEAR_SESSION_KEY,
     )
@@ -18269,8 +18445,11 @@ def build_registrar_dashboard_context(form=None, search_class=None):
         needle = search_class.lower()
         class_rows = [klass for klass in class_rows if needle in (klass.name or '').lower()]
 
+    metrics_started = perf_counter()
     roster_sizes = _roster_sizes_for_display_year(
-        display_year, viewing_archived=viewing_archived,
+        display_year,
+        viewing_archived=viewing_archived,
+        alumni_only=(roster_view == 'alumni'),
     ) if display_year else {}
     classes = []
     for klass in class_rows:
@@ -18297,50 +18476,18 @@ def build_registrar_dashboard_context(form=None, search_class=None):
             form.academic_year.default = display_year.id
         form.process()
 
-    students_query = _students_for_display_year(
-        display_year,
-        alumni_only=(roster_view == 'alumni'),
-        history_mode=history_mode,
-    ).options(
-        joinedload(Student.assigned_class),
-        joinedload(Student.user),
-        joinedload(Student.academic_year),
-    )
-
-    page = request.args.get('page', 1, type=int)
-    per_page = 100
-    students_pagination = students_query.order_by(Student.id.desc()).paginate(
-        page=page,
-        per_page=per_page,
-        error_out=False,
-    )
-    students = students_pagination.items
     year_id = display_year.id if display_year else None
-    student_class_labels = {
-        student.id: _loaded_student_class_label(student) for student in students
-    }
     stats = _registrar_counts_for_year(display_year, viewing_archived=viewing_archived)
     selected_year_name = display_year.name if display_year else (
         active_year.name if active_year else 'No Active Year Setup'
     )
+    metrics_ms = (perf_counter() - metrics_started) * 1000
 
     active_teachers = Teacher.query.filter(
         func.upper(Teacher.status) == 'ACTIVE'
     ).order_by(Teacher.first_name.asc(), Teacher.last_name.asc()).all()
 
-    pending_registration_students = []
-    if display_year and not viewing_archived and roster_view == 'active':
-        pending_registration_students = (
-            _students_pending_year_registration(display_year)
-            .options(joinedload(Student.assigned_class))
-            .order_by(Student.last_name.asc(), Student.first_name.asc())
-            .all()
-        )
-        for pending_student in pending_registration_students:
-            student_class_labels[pending_student.id] = _loaded_student_class_label(
-                pending_student,
-            )
-
+    roster_started = perf_counter()
     roster_folder_ctx = _build_registrar_roster_folders(
         display_year,
         alumni_only=(roster_view == 'alumni'),
@@ -18348,10 +18495,15 @@ def build_registrar_dashboard_context(form=None, search_class=None):
         search_class=search_class,
         search_student=search_student,
         open_student_id=request.args.get('open_student_id', type=int),
+        page=request.args.get('page', 1, type=int),
+        class_counts=roster_sizes,
     )
+    roster_ms = (perf_counter() - roster_started) * 1000
 
+    registry_started = perf_counter()
     registry_till = _registry_till_snapshot(display_year)
-
+    registry_report_context = _registry_dashboard_report_context(till=registry_till)
+    registry_ms = (perf_counter() - registry_started) * 1000
     prev_display_year, next_display_year = adjacent_academic_years(display_year, years)
     year_nav_extra = {}
     if roster_view == 'alumni':
@@ -18369,11 +18521,21 @@ def build_registrar_dashboard_context(form=None, search_class=None):
         if next_display_year else None
     )
 
+    context_ms = (perf_counter() - context_started) * 1000
+    if request.endpoint == 'registrar_dashboard':
+        logger.info(
+            'Registrar dashboard context timings: metrics_ms=%.1f roster_ms=%.1f '
+            'registry_ms=%.1f context_ms=%.1f roster_page=%s roster_records=%s',
+            metrics_ms,
+            roster_ms,
+            registry_ms,
+            context_ms,
+            roster_folder_ctx['roster_page'],
+            roster_folder_ctx['roster_total_count'],
+        )
+
     return {
         'form': form,
-        'students': students,
-        'student_class_labels': student_class_labels,
-        'students_pagination': students_pagination,
         'suggested_student_id': suggested_student_id,
         'classes': classes,
         'classes_by_division': group_classes(all_class_rows),
@@ -18389,35 +18551,23 @@ def build_registrar_dashboard_context(form=None, search_class=None):
         'search_class': search_class,
         'selected_year': selected_year_name,
         'selected_year_name': selected_year_name,
-        'homeroom_matrix': _build_homeroom_matrix(),
+        'homeroom_matrix': _build_homeroom_matrix(all_class_rows),
         'class_division_labels': {
             klass.id: division_label_for_class(klass) for klass in all_class_rows
         },
         'active_teachers': active_teachers,
         'year_lifecycle_status': _build_registrar_year_lifecycle_status(display_year, active_year),
-        'pending_registration_students': pending_registration_students,
         'prev_display_year': prev_display_year,
         'next_display_year': next_display_year,
         'prev_year_url': prev_year_url,
         'next_year_url': next_year_url,
         'registry_till': registry_till,
-        **_registry_dashboard_report_context(till=registry_till),
+        **registry_report_context,
         'registry_tx_form': None,
         'registry_payment_form': None,
         'class_registration_fees': _class_registration_fees_map(display_year, all_class_rows),
         **roster_folder_ctx,
     }
-
-
-def _loaded_student_class_label(student):
-    """Class label from already-loaded assigned_class (no per-row queries)."""
-    klass = getattr(student, 'assigned_class', None)
-    if klass:
-        label = klass.name or ''
-        if klass.stream:
-            label = f"{label} ({klass.stream})"
-        return label or "Not Assigned"
-    return "Not Assigned"
 
 
 def _class_registration_fees_map(display_year, class_rows):
@@ -18435,40 +18585,14 @@ def _class_registration_fees_map(display_year, class_rows):
 
 def _registry_till_snapshot(display_year=None):
     from registry_desk import summarize_registry_till
-    try:
-        return summarize_registry_till(academic_year_id=None)
-    except Exception:
-        logger.exception('Registry till snapshot failed')
-        return {
-            'date': datetime.now().date(),
-            'payments': [],
-            'count': 0,
-            'total': 0.0,
-            'status': 'open',
-            'can_collect': True,
-            'dispatched': False,
-            'handover': None,
-        }
+    return summarize_registry_till(academic_year_id=None)
 
 
 def _registry_dashboard_report_context(till=None):
     from registry_desk import fee_kind_label, recent_registry_daily_reports, summarize_registry_till
-    try:
-        if till is None:
-            till = summarize_registry_till()
-        reports = recent_registry_daily_reports(14)
-    except Exception:
-        logger.exception('Registry daily report panel failed')
-        till = {
-            'date': datetime.now().date(),
-            'payments': [],
-            'count': 0,
-            'total': 0.0,
-            'status': 'open',
-            'handover': None,
-            'dispatched': False,
-        }
-        reports = []
+    if till is None:
+        till = summarize_registry_till()
+    reports = recent_registry_daily_reports(14)
     return {
         'registry_daily_report': till,
         'registry_recent_reports': reports,
@@ -18835,7 +18959,26 @@ def register_student():
         return redirect(url_for('login'))
 
     form = RegisterStudentForm()
+    request_started = perf_counter()
+    context_started = perf_counter()
     context = build_registrar_dashboard_context(form=form)
+    context_ms = (perf_counter() - context_started) * 1000
+
+    def render_dashboard_response():
+        render_started = perf_counter()
+        response = render_template('dashboard_registrar.html', **context)
+        render_ms = (perf_counter() - render_started) * 1000
+        logger.info(
+            'Registrar dashboard request timings: context_ms=%.1f template_ms=%.1f '
+            'total_ms=%.1f method=%s roster_page=%s roster_records=%s',
+            context_ms,
+            render_ms,
+            (perf_counter() - request_started) * 1000,
+            request.method,
+            context.get('roster_page'),
+            context.get('roster_total_count'),
+        )
+        return response
 
     if request.method == 'POST' and (
         'submit_transaction' in request.form or 'submit_payment' in request.form
@@ -18854,7 +18997,7 @@ def register_student():
             flash(message, "danger")
             context['form'] = form
             context['registration_form_invalid'] = True
-            return render_template('dashboard_registrar.html', **context)
+            return render_dashboard_response()
 
         try:
             academic_year = None
@@ -18882,7 +19025,7 @@ def register_student():
                     )
                 form.student_id.errors.append(id_error)
                 context['form'] = form
-                return render_template('dashboard_registrar.html', **context)
+                return render_dashboard_response()
 
             if existing_student:
                 student = existing_student
@@ -19001,7 +19144,57 @@ def register_student():
             db.session.rollback()
             flash(f"Could not save student record: {str(e)}", "danger")
 
-    return render_template('dashboard_registrar.html', **context)
+    return render_dashboard_response()
+
+
+@app.route(
+    '/registrar/students/<int:student_id>/folder-card',
+    methods=['GET'],
+    endpoint='registrar_student_folder_card',
+)
+@login_required
+def registrar_student_folder_card(student_id):
+    if canonical_role(current_user) not in PRINCIPAL_COMMAND_ROLES | {'registrar'}:
+        abort(403)
+
+    display_year, _active_year, _years, viewing_archived = resolve_dashboard_academic_year(
+        session_key=REGISTRAR_YEAR_SESSION_KEY,
+    )
+    alumni_only = request.args.get('view') == 'alumni'
+    student = (
+        _students_for_display_year(
+            display_year,
+            alumni_only=alumni_only,
+            history_mode=viewing_archived,
+        )
+        .filter(Student.id == student_id)
+        .options(*_registrar_student_file_load_options())
+        .first()
+    )
+    if not student:
+        abort(404)
+
+    year_id = display_year.id if display_year else None
+    receipt_payments = _latest_registration_payments_map(
+        [student.id],
+        academic_year_id=year_id,
+    )
+    receipt_payment = receipt_payments.get(student.id)
+    if receipt_payment:
+        student.registration_fee_status = _registration_receipt_meta(
+            receipt_payment,
+            student,
+        )['fee_status']
+    elif parse_currency_amount_optional(student.registration_fees) > 0:
+        student.registration_fee_status = 'Unpaid'
+
+    return render_template(
+        'partials/registrar_student_file_card.html',
+        student=student,
+        display_year=display_year,
+        registration_receipt_payments=receipt_payments,
+        default_avatar_url=default_static_photo_url(),
+    )
 
 
 def _require_registry_day_book():
@@ -25974,6 +26167,468 @@ def principal_dashboard():
                            viewing_archived=viewing_archived)
 
 # -------------------------- VPI DASHBOARD -------------------------------
+def _vpi_gradebook_subjects(class_id):
+    if not class_id:
+        return []
+    allocated = (
+        db.session.query(ClassSubjectTeacher.subject_name)
+        .filter_by(class_id=class_id)
+        .distinct()
+        .all()
+    )
+    catalog = (
+        db.session.query(ClassSubject.subject_name)
+        .filter_by(class_id=class_id)
+        .distinct()
+        .all()
+    )
+    subjects = []
+    for row in allocated + catalog:
+        subject = (row[0] or '').strip()
+        if subject and subject not in subjects:
+            subjects.append(subject)
+    return sorted(subjects, key=lambda value: value.lower())
+
+
+def _vpi_gradebook_assigned_teacher(class_id, subject_name):
+    allocation = (
+        ClassSubjectTeacher.query.options(
+            joinedload(ClassSubjectTeacher.teacher_node).joinedload(Teacher.user),
+        )
+        .filter_by(class_id=class_id)
+        .filter(func.lower(ClassSubjectTeacher.subject_name) == subject_name.lower())
+        .first()
+    )
+    return allocation.teacher_node if allocation else None
+
+
+def _vpi_gradebook_roster(display_year, klass, *, viewing_archived, summer_only=False):
+    if not display_year or not klass:
+        return []
+    roster = get_class_students_for_year(
+        klass.id,
+        display_year,
+        viewing_archived=viewing_archived,
+    )
+    if summer_only:
+        average_map = _vpa_averages_map(display_year)
+        roster = [
+            student for student in roster
+            if (student.status or '').upper() == 'SUMMER_SCHOOL'
+            or (average_map.get(student.id) is not None and average_map[student.id] < MOE_PASSING_SCORE)
+        ]
+    return roster
+
+
+def _vpi_gradebook_lock_reason(display_year, klass, period, grade_rows):
+    if not display_year:
+        return 'No academic year is configured.'
+    if viewing_archived_by_role():
+        return 'This academic year is archived and cannot be edited.'
+    for grade in grade_rows.values():
+        if grade and grade.is_finalized:
+            return 'One or more selected grades are finalized and locked.'
+    if klass and period:
+        release = GradeRelease.query.filter_by(
+            academic_year_id=display_year.id,
+            class_id=klass.id,
+            period=period,
+        ).first()
+        if release and release.status == GradeRelease.STATUS_APPROVED:
+            return 'This marking period is approved and locked. VPA/Principal must reopen or return it.'
+    return None
+
+
+def viewing_archived_by_role():
+    display_year, active_year, _years, viewing_archived = resolve_dashboard_academic_year(
+        session_key=VPI_YEAR_SESSION_KEY,
+    )
+    return viewing_archived
+
+
+@app.route('/vpi/gradebook', methods=['GET'])
+@login_required
+@role_required('VPI', 'principal', 'admin')
+def vpi_gradebook():
+    display_year, active_year, years, viewing_archived = resolve_dashboard_academic_year(
+        session_key=VPI_YEAR_SESSION_KEY,
+    )
+    mode = (request.args.get('mode') or 'proxy').strip().lower()
+    if mode not in ('proxy', 'summer'):
+        mode = 'proxy'
+
+    class_id = request.args.get('class_id', type=int)
+    klass = db.session.get(Class, class_id) if class_id else None
+    if klass is None:
+        klass = (
+            Class.query.order_by(Class.grade_level.asc(), Class.name.asc()).first()
+        )
+        class_id = klass.id if klass else None
+
+    subject_name = (request.args.get('subject') or '').strip()
+    subjects = _vpi_gradebook_subjects(class_id)
+    if subject_name not in subjects:
+        subject_name = subjects[0] if subjects else ''
+
+    period = request.args.get('period', type=int)
+    if period not in {number for number, _label in MOE_GRADING_PERIODS}:
+        period = 8 if mode == 'summer' else 1
+
+    summer_only = request.args.get('remediation_only', type=int) == 1
+    roster = _vpi_gradebook_roster(
+        display_year,
+        klass,
+        viewing_archived=viewing_archived,
+        summer_only=(mode == 'summer' and summer_only),
+    )
+
+    grade_rows = {}
+    if klass and subject_name and display_year:
+        student_ids = [student.id for student in roster]
+        query = Grade.query.options(
+            joinedload(Grade.entered_by_user),
+            joinedload(Grade.entered_by),
+            joinedload(Grade.teacher).joinedload(Teacher.user),
+        ).filter(
+            Grade.academic_year_id == display_year.id,
+            Grade.class_id == klass.id,
+            Grade.student_id.in_(student_ids),
+            Grade.subject_name.ilike(subject_name),
+        )
+        if mode == 'summer':
+            query = query.filter(
+                Grade.is_summer_school.is_(True),
+                Grade.marking_period == period,
+            )
+        else:
+            query = query.filter(
+                Grade.is_summer_school.is_(False),
+                Grade.marking_period == period,
+            )
+        for grade in query.all():
+            grade_rows[grade.student_id] = grade
+
+    assigned_teacher = _vpi_gradebook_assigned_teacher(class_id, subject_name) if subject_name else None
+    lock_reason = _vpi_gradebook_lock_reason(display_year, klass, period, grade_rows)
+    if mode == 'summer' and viewing_archived:
+        lock_reason = 'This academic year is archived and cannot be edited.'
+
+    return render_template(
+        'vpi/gradebook.html',
+        active_year=active_year,
+        display_year=display_year,
+        viewing_archived=viewing_archived,
+        years=years,
+        mode=mode,
+        classes=sorted(
+            Class.query.all(),
+            key=class_sort_key_from_klass,
+        ),
+        klass=klass,
+        class_id=class_id,
+        subjects=subjects,
+        subject_name=subject_name,
+        period=period,
+        period_label=grading_period_label(period),
+        grading_periods=MOE_GRADING_PERIODS,
+        roster=roster,
+        grade_rows=grade_rows,
+        component_rows=build_grade_component_rows(grade_rows),
+        period_component_specs=PERIOD_COMPONENT_SPECS,
+        period_scheme_note=PERIOD_COMPONENT_SCHEME_NOTE,
+        period_total_listed_max=PERIOD_TOTAL_LISTED_MAX,
+        assigned_teacher=assigned_teacher,
+        lock_reason=lock_reason,
+        remediation_only=summer_only,
+        moe_passing_score=MOE_PASSING_SCORE,
+    )
+
+
+@app.route('/vpi/gradebook/save', methods=['POST'])
+@login_required
+@role_required('VPI', 'principal', 'admin')
+def vpi_gradebook_save():
+    display_year, _active_year, _years, viewing_archived = resolve_dashboard_academic_year(
+        session_key=VPI_YEAR_SESSION_KEY,
+    )
+    mode = (request.form.get('mode') or 'proxy').strip().lower()
+
+    def redirect_to_gradebook(**params):
+        if mode == 'summer' and request.form.get('remediation_only', type=int) == 1:
+            params['remediation_only'] = 1
+        return redirect(url_for('vpi_gradebook', **params))
+
+    if mode not in ('proxy', 'summer'):
+        flash('Invalid gradebook mode.', 'danger')
+        return redirect_to_gradebook()
+    if not display_year:
+        flash('No academic year is configured.', 'danger')
+        return redirect_to_gradebook()
+    if viewing_archived:
+        flash('Grade entry is read-only for archived academic years.', 'warning')
+        return redirect_to_gradebook(
+            mode=mode,
+            academic_year_id=display_year.id,
+        )
+
+    class_id = request.form.get('class_id', type=int)
+    subject_name = (request.form.get('subject') or '').strip()
+    period = request.form.get('period', type=int)
+    if not class_id or not subject_name:
+        flash('Select a class and subject before saving.', 'danger')
+        return redirect_to_gradebook(mode=mode, period=period)
+    if period not in {number for number, _label in MOE_GRADING_PERIODS}:
+        flash('Invalid marking period selected.', 'danger')
+        return redirect_to_gradebook(mode=mode, class_id=class_id, subject=subject_name)
+
+    klass = db.session.get(Class, class_id)
+    if not klass:
+        flash('Class not found.', 'danger')
+        return redirect_to_gradebook(mode=mode)
+
+    proxy_reason = (request.form.get('proxy_reason') or '').strip()
+    if mode == 'proxy' and not proxy_reason:
+        flash('A proxy reason is required before saving VPI proxy grades.', 'danger')
+        return redirect_to_gradebook(
+            mode='proxy',
+            academic_year_id=display_year.id,
+            class_id=class_id,
+            subject=subject_name,
+            period=period,
+        )
+
+    roster = get_class_students_for_year(class_id, display_year)
+    saved_count = 0
+    overwrite_confirmed = request.form.get('overwrite_confirmed') == '1'
+    changed = []
+    mail_payload = []
+
+    for student in roster:
+        parsed, err = _parse_student_period_grade_from_form(student, request.form, klass, period)
+        if err:
+            db.session.rollback()
+            flash(err, 'danger')
+            return redirect_to_gradebook(
+                mode=mode,
+                academic_year_id=display_year.id,
+                class_id=class_id,
+                subject=subject_name,
+                period=period,
+            )
+        if parsed.get('skip'):
+            continue
+
+        if mode == 'summer':
+            grade = (
+                Grade.query.filter_by(
+                    student_id=student.id,
+                    academic_year_id=display_year.id,
+                    class_id=class_id,
+                    subject_name=subject_name,
+                    marking_period=period,
+                    is_summer_school=True,
+                )
+                .order_by(Grade.id.desc())
+                .first()
+            )
+        else:
+            grade = find_grade_record(
+                student.id,
+                subject_name,
+                period,
+                class_id=class_id,
+                academic_year_id=display_year.id,
+            )
+
+        if grade and grade.is_finalized:
+            flash(
+                f'Grades for {student.full_name} are finalized and cannot be changed.',
+                'warning',
+            )
+            continue
+
+        if mode == 'proxy':
+            release = GradeRelease.query.filter_by(
+                academic_year_id=display_year.id,
+                class_id=class_id,
+                period=period,
+            ).first()
+            if release and release.status == GradeRelease.STATUS_APPROVED:
+                flash(
+                    f'This period is approved and locked for {student.full_name}.',
+                    'warning',
+                )
+                continue
+
+        old_score = grade.score if grade else None
+        total = parsed['total']
+        if mode == 'proxy' and grade and grade.submitted and old_score != total and not overwrite_confirmed:
+            flash(
+                'Submitted teacher grades require confirmation before an overwrite.',
+                'danger',
+            )
+            db.session.rollback()
+            return redirect_to_gradebook(
+                mode='proxy',
+                academic_year_id=display_year.id,
+                class_id=class_id,
+                subject=subject_name,
+                period=period,
+            )
+
+        if not grade:
+            grade = Grade(
+                student_id=student.id,
+                teacher_id=(
+                    _vpi_gradebook_assigned_teacher(class_id, subject_name).id
+                    if _vpi_gradebook_assigned_teacher(class_id, subject_name)
+                    else None
+                ),
+                class_id=class_id,
+                academic_year_id=display_year.id,
+                subject=subject_name,
+                subject_name=subject_name,
+            )
+            db.session.add(grade)
+
+        grade.teacher_id = (
+            _vpi_gradebook_assigned_teacher(class_id, subject_name).id
+            if _vpi_gradebook_assigned_teacher(class_id, subject_name)
+            else grade.teacher_id
+        )
+        grade.class_id = class_id
+        grade.academic_year_id = display_year.id
+        grade.subject = subject_name
+        grade.subject_name = subject_name
+        grade.marking_period = period
+        grade.period = period
+        grade.activity_type = 'Semester Exam' if period in (7, 8) else 'Period Assessment'
+        grade.ca_score = parsed['ca_score']
+        grade.exam_score = parsed['exam_score'] if period in range(1, 7) else total
+        grade.score = total
+        grade.component_scores = parsed.get('component_scores_json')
+        grade.remarks = SchoolEngine.get_remarks(total)
+        grade.entered_by_user_id = current_user.id
+        grade.entered_by_id = current_user.id
+        grade.entered_by_role = canonical_role(current_user)
+
+        if mode == 'summer':
+            grade.entry_mode = 'summer_school'
+            grade.is_summer_school = True
+            grade.proxy_reason = proxy_reason or 'Summer School Remediation'
+            completion_status = (request.form.get(f'summer_status_{student.id}') or 'pending').strip().lower()
+            if completion_status not in ('pending', 'remediation', 'completed'):
+                completion_status = 'pending'
+            grade.summer_completion_status = completion_status
+            grade.summer_completed_at = (
+                datetime.now(timezone.utc)
+                if completion_status == 'completed'
+                else None
+            )
+            grade.submitted = False
+        else:
+            grade.entry_mode = 'vpi_proxy'
+            grade.is_summer_school = False
+            grade.proxy_reason = proxy_reason
+            publish_action = (request.form.get('publish_action') or 'draft').strip().lower()
+            grade.submitted = publish_action == 'publish'
+
+        if 1 <= period <= 6:
+            setattr(grade, f'p{period}', int(round(total)))
+
+        saved_count += 1
+        old_text = f'{old_score:g}' if old_score is not None else '—'
+        changed.append(
+            f'{student.full_name} ({student.student_id}): {old_text} -> {total:g}'
+        )
+        log_activity(
+            'SUMMER_SCHOOL_GRADE' if mode == 'summer' else 'VPI_PROXY_GRADE',
+            (
+                f'VPI gradebook {mode}; user_id={current_user.id}; '
+                f'student_id={student.id}; subject={subject_name}; '
+                f'period={period}; session={display_year.name}; '
+                f'old={old_text}; new={total:g}; reason={grade.proxy_reason}; '
+                f'entry_mode={grade.entry_mode}; '
+                f'summer_status={grade.summer_completion_status or "n/a"}'
+            ),
+        )
+
+        if mode == 'proxy':
+            mail_payload.append((student, subject_name, period, total, proxy_reason))
+
+    if saved_count:
+        if mode == 'proxy':
+            publish_action = (request.form.get('publish_action') or 'draft').strip().lower()
+            reconcile_grade_package_after_save(
+                display_year.id,
+                class_id,
+                period,
+                published=publish_action == 'publish',
+                actor_id=current_user.id,
+            )
+        db.session.commit()
+
+        if mode == 'proxy':
+            assigned_teacher = _vpi_gradebook_assigned_teacher(class_id, subject_name)
+            actor_name = current_user.full_name or current_user.email
+            teacher_email = (
+                getattr(getattr(assigned_teacher, 'user', None), 'email', None)
+                if assigned_teacher else None
+            )
+            if teacher_email:
+                import threading
+                payload = [
+                    {
+                        'student_name': student.full_name,
+                        'student_id': student.student_id,
+                        'subject': subject_name,
+                        'period': grading_period_label(period),
+                        'score': total,
+                        'reason': proxy_reason,
+                    }
+                    for student, _subject, _period, total, _reason in mail_payload
+                ]
+
+                def _notify_proxy_teacher():
+                    try:
+                        from school_mailer import mailer_configured, send_school_email
+                        if not mailer_configured():
+                            return
+                        send_school_email(
+                            teacher_email,
+                            f'VPI proxy grade recorded — {subject_name}',
+                            (
+                                f'VPI {actor_name} recorded proxy grades for '
+                                f'{subject_name}, {grading_period_label(period)}.\n'
+                                f'Reason: {proxy_reason}\n'
+                                f'Students changed: {len(payload)}'
+                            ),
+                            mail_kind='transactional',
+                        )
+                    except Exception:
+                        logger.exception('VPI proxy grade notification failed')
+
+                threading.Thread(
+                    target=_notify_proxy_teacher,
+                    daemon=True,
+                    name='flpa-vpi-grade-notice',
+                ).start()
+
+        flash(
+            f'Saved {saved_count} {mode.replace("_", " ")} grade(s) for {subject_name}.',
+            'success',
+        )
+    else:
+        flash('No grade values were entered.', 'warning')
+
+    return redirect_to_gradebook(
+        mode=mode,
+        academic_year_id=display_year.id,
+        class_id=class_id,
+        subject=subject_name,
+        period=period,
+    )
+
 def _vpi_year_tx_query(selected_year_name):
     return BusinessTransaction.query.filter(
         BusinessTransaction.is_deleted == False,
@@ -26588,6 +27243,7 @@ def _vpa_student_average(student, academic_year=None, averages_map=None):
     query = db.session.query(func.avg(Grade.score)).filter(
         Grade.student_id == student.id,
         Grade.score.isnot(None),
+        Grade.is_summer_school.is_(False),
     )
     if academic_year:
         query = query.filter(Grade.academic_year_id == academic_year.id)
@@ -26613,6 +27269,7 @@ def _vpa_averages_map(academic_year):
     ).filter(
         Grade.academic_year_id == academic_year.id,
         Grade.score.isnot(None),
+        Grade.is_summer_school.is_(False),
     ).group_by(Grade.student_id).all()
     result = {sid: round(float(avg), 1) for sid, avg in rows if avg is not None}
     if has_request_context():
@@ -26622,6 +27279,7 @@ def _vpa_averages_map(academic_year):
 
 def _vpa_year_grade_query(academic_year):
     query = Grade.query
+    query = query.filter(Grade.is_summer_school.is_(False))
     if academic_year:
         query = query.filter_by(academic_year_id=academic_year.id)
     return query
@@ -26642,6 +27300,7 @@ def _vpa_build_class_snapshots(academic_year, *, viewing_archived=False, average
     grade_counts = dict(
         db.session.query(Grade.class_id, func.count(Grade.id))
         .filter(Grade.academic_year_id == year_id)
+        .filter(Grade.is_summer_school.is_(False))
         .group_by(Grade.class_id)
         .all()
     ) if year_id else {}

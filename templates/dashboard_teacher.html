@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from 'macros/dashboard_ui.html' import folder_icon %}
 
 {% block title %}{{ header.sheet_title if header else "Class Grade Entry Sheet" }}{% endblock %}
 
@@ -576,7 +577,7 @@
 {% set assigned_class_names = assigned_cards|map(attribute='name')|list %}
 {% set sponsored_class_names = sponsored_cards|map(attribute='name')|list %}
 
-<div class="teacher-hub">
+<div class="teacher-hub dashboard-ui">
   <div class="teacher-identity-card">
     <div class="d-flex flex-column flex-md-row align-items-md-center gap-3">
       <div class="position-relative flex-shrink-0">
@@ -675,7 +676,7 @@
               </div>
               <div class="d-flex flex-wrap gap-2">
                 <a class="teacher-quick-link" href="{{ url_for('sponsor_class_hub', class_id=card.id) }}">Sponsor hub</a>
-                <a class="teacher-quick-link" href="{{ url_for('teacher_class_folder', class_id=card.id) }}">Class folder</a>
+                <a class="teacher-quick-link dashboard-folder-link" href="{{ url_for('teacher_class_folder', class_id=card.id) }}">{{ folder_icon(size='compact') }}Class folder</a>
                 <a class="teacher-quick-link" href="{{ url_for('teacher_class_attendance', class_id=card.id) }}">Attendance</a>
               </div>
             </div>
@@ -708,7 +709,7 @@
           <div class="col-md-6">
             <div class="teacher-class-tile">
               <a href="{{ url_for('teacher_class_folder', class_id=card.id) }}" class="text-decoration-none">
-                <div class="tile-name">{{ card.name }}</div>
+                <div class="tile-name dashboard-folder-link">{{ folder_icon(size='compact') }}{{ card.name }}</div>
                 <div class="tile-meta mb-2">
                   {% if card.grade_level %}Grade {{ card.grade_level }}{% endif %}
                   {% if card.stream %} · {{ card.stream }}{% endif %}
@@ -731,7 +732,7 @@
               <div class="d-flex flex-wrap gap-2">
                 <a class="teacher-quick-link" href="{{ url_for('teacher_dashboard', grade_class_id=card.id) }}#grade-sheet">Grades</a>
                 <a class="teacher-quick-link" href="{{ url_for('teacher_class_attendance', class_id=card.id) }}">Attendance</a>
-                <a class="teacher-quick-link" href="{{ url_for('teacher_class_folder', class_id=card.id) }}">Roster</a>
+                <a class="teacher-quick-link dashboard-folder-link" href="{{ url_for('teacher_class_folder', class_id=card.id) }}">{{ folder_icon(size='compact') }}Roster</a>
                 {% if card.is_sponsor or 'Class Sponsor' in card.role_labels %}
                 <a class="teacher-quick-link" href="{{ url_for('sponsor_class_hub', class_id=card.id) }}">Sponsor hub</a>
                 {% endif %}

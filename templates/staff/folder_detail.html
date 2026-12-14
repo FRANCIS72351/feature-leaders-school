@@ -47,7 +47,7 @@
     <a class="staff-file-back" href="{{ url_for('staff_folders') }}"><i class="fas fa-arrow-left me-1"></i> All staff folders</a>
 
     <div class="staff-file-head">
-        <img class="staff-file-photo" src="{{ user.photo_url }}" alt="" onerror="this.onerror=null;this.style.visibility='hidden';">
+        <img class="staff-file-photo" src="{{ user.photo_url }}" alt="" onerror="this.onerror=null;this.src='{{ default_avatar_url }}';">
         <div class="flex-grow-1">
             <h1 class="staff-file-name">{{ user.full_name }}</h1>
             <p class="staff-file-role">{{ record.role_label }}{% if user.job_title %} · {{ user.job_title }}{% endif %}</p>
@@ -177,7 +177,7 @@
                     {% for document in record.documents %}
                     <li class="staff-doc-item">
                         {% if document.is_image %}
-                        <img class="staff-doc-thumb" src="{{ url_for('view_staff_document', user_id=user.id, document_id=document.id) }}" alt="">
+                        <img class="staff-doc-thumb" src="{{ url_for('view_staff_document', user_id=user.id, document_id=document.id) }}" alt="" onerror="this.onerror=null;this.style.visibility='hidden';">
                         {% else %}
                         <span class="staff-doc-icon"><i class="fas fa-file-pdf"></i></span>
                         {% endif %}

@@ -1,0 +1,56 @@
+{% from 'macros/dashboard_ui.html' import folder_icon %}
+<div class="dashboard-sidebar-backdrop" data-dashboard-close></div>
+<aside class="dashboard-sidebar" id="dashboardSidebar" aria-label="Dashboard navigation">
+    <div class="dashboard-sidebar-brand">
+        <span class="dashboard-brand-mark" aria-hidden="true">F</span>
+        <span class="dashboard-brand-name">FLPA <small>School portal</small></span>
+    </div>
+    <nav class="dashboard-sidebar-nav" aria-label="Workspace">
+        <p class="dashboard-sidebar-label">Workspace</p>
+        {% set user_role = nav_user_role %}
+        {% if user_role == 'proprietor' %}
+        <a class="dashboard-sidebar-link" href="{{ url_for('proprietor_dashboard') }}"><i class="fas fa-binoculars" aria-hidden="true"></i><span>Live School Board</span></a>
+        {% elif user_role == 'vpi' %}
+        <a class="dashboard-sidebar-link" href="{{ url_for('vpi_dashboard') }}"><i class="fas fa-coins" aria-hidden="true"></i><span>VPI Command Center</span></a>
+        {% elif user_role == 'vpa' %}
+        <a class="dashboard-sidebar-link" href="{{ url_for('vpa_dashboard') }}"><i class="fas fa-graduation-cap" aria-hidden="true"></i><span>VPA Command Center</span></a>
+        {% elif user_role == 'principal' %}
+        <a class="dashboard-sidebar-link" href="{{ url_for('principal_dashboard') }}"><i class="fas fa-user-shield" aria-hidden="true"></i><span>Principal Portal</span></a>
+        {% elif user_role == 'registrar' %}
+        <a class="dashboard-sidebar-link" href="{{ url_for('registrar_dashboard') }}">{{ folder_icon(size='compact') }}<span>Registrar Dashboard</span></a>
+        {% elif user_role == 'dean' %}
+        <a class="dashboard-sidebar-link" href="{{ url_for('dean_dashboard') }}"><i class="fas fa-scale-balanced" aria-hidden="true"></i><span>Dean Command Center</span></a>
+        {% elif user_role == 'teacher' %}
+        <a class="dashboard-sidebar-link" href="{{ url_for('teacher_dashboard') }}"><i class="fas fa-chalkboard-teacher" aria-hidden="true"></i><span>Teacher Dashboard</span></a>
+        {% elif user_role == 'admin' %}
+        <a class="dashboard-sidebar-link" href="{{ url_for('dashboard') }}"><i class="fas fa-chart-line" aria-hidden="true"></i><span>Admin Dashboard</span></a>
+        <a class="dashboard-sidebar-link" href="{{ url_for('business_dashboard') }}"><i class="fas fa-coins" aria-hidden="true"></i><span>Business Office</span></a>
+        {% elif user_role == 'business' %}
+        <a class="dashboard-sidebar-link" href="{{ url_for('business_dashboard') }}"><i class="fas fa-coins" aria-hidden="true"></i><span>Business Office</span></a>
+        {% elif user_role == 'student' %}
+        <a class="dashboard-sidebar-link" href="{{ url_for('student_dashboard') }}"><i class="fas fa-user-graduate" aria-hidden="true"></i><span>Student Dashboard</span></a>
+        {% endif %}
+
+        {% if announcements_link %}
+        <a class="dashboard-sidebar-link" href="{{ url_for('announcements') }}"><i class="fas fa-bullhorn" aria-hidden="true"></i><span>Announcements</span></a>
+        {% endif %}
+        {% if can_manage_events %}
+        <a class="dashboard-sidebar-link" href="{{ url_for('admin_events_list') }}"><i class="fas fa-calendar-check" aria-hidden="true"></i><span>Manage Events</span></a>
+        {% endif %}
+        {% if can_manage_school_media %}
+        <a class="dashboard-sidebar-link" href="{{ url_for('school_media_manage') }}"><i class="fas fa-photo-video" aria-hidden="true"></i><span>Manage Media</span></a>
+        {% endif %}
+        {% if can_issue_id_cards %}
+        <a class="dashboard-sidebar-link" href="{{ url_for('id_cards_folder_hub') }}"><i class="fas fa-id-card" aria-hidden="true"></i><span>ID Cards</span></a>
+        {% elif can_issue_staff_id_cards %}
+        <a class="dashboard-sidebar-link" href="{{ url_for('staff_id_cards_folder') }}"><i class="fas fa-id-badge" aria-hidden="true"></i><span>Staff ID Cards</span></a>
+        {% endif %}
+        {% if can_open_staff_folders %}
+        <a class="dashboard-sidebar-link" href="{{ url_for('staff_folders') }}">{{ folder_icon(size='compact') }}<span>Staff Folders</span></a>
+        {% endif %}
+    </nav>
+    <div class="dashboard-sidebar-account">
+        <a class="dashboard-sidebar-link" href="{{ url_for('account_settings') }}"><i class="fas fa-user-cog" aria-hidden="true"></i><span>Account settings</span></a>
+        <a class="dashboard-sidebar-link dashboard-sidebar-logout" href="{{ url_for('logout') }}"><i class="fas fa-sign-out-alt" aria-hidden="true"></i><span>Sign out</span></a>
+    </div>
+</aside>

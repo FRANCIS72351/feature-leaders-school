@@ -218,11 +218,59 @@ class RegistrarRepeatLookupTestCase(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
+        self.assertNotIn('retention-placement-banner is-repeat', html)
+
+        card_response = self.client.get(
+            f'/registrar/students/{self.repeat_id}/folder-card?academic_year_id={self.year_id}'
+        )
+        self.assertEqual(card_response.status_code, 200)
+        html = card_response.get_data(as_text=True)
         self.assertIn('Repeat class', html)
         self.assertIn('They stay in the same grade, not promoted.', html)
         self.assertIn('retention-placement-banner is-repeat', html)
         self.assertIn(self.class_name, html)
         self.assertNotIn('reparting', html.lower())
+
+    def test_student_roster_is_paginated(self):
+        with self.app.app_context():
+            students = [
+                Student(
+                    student_id=f'PAGE-{self.unique}-{index:03d}',
+                    first_name='Page',
+                    last_name=f'ZZPAGED{index:03d}',
+                    dob=date(2012, 1, 1),
+                    gender='Female',
+                    klass_id=self.class_id,
+                    academic_year_id=self.year_id,
+                    status='ACTIVE',
+                    registration_type='New',
+                    is_registered=True,
+                )
+                for index in range(51)
+            ]
+            db.session.add_all(students)
+            db.session.flush()
+            self.created['students'].extend(student.id for student in students)
+            db.session.commit()
+
+        self._login()
+        first_page = self.client.get(
+            f'/registrar/dashboard?academic_year_id={self.year_id}'
+        )
+        self.assertEqual(first_page.status_code, 200)
+        first_html = first_page.get_data(as_text=True)
+        self.assertIn('Page 1 of 2', first_html)
+        self.assertNotIn('ZZPAGED050', first_html)
+        self.assertNotIn(
+            'Scan a paper with the phone camera or upload a photo/PDF.',
+            first_html,
+        )
+
+        second_page = self.client.get(
+            f'/registrar/dashboard?academic_year_id={self.year_id}&page=2'
+        )
+        self.assertEqual(second_page.status_code, 200)
+        self.assertIn('ZZPAGED050', second_page.get_data(as_text=True))
 
     def test_new_registration_enrollment_waits_for_student_id(self):
         """Registrar save used to insert enrollments.student_id=NULL and crash."""

@@ -1,3 +1,4 @@
+{% from 'macros/dashboard_ui.html' import folder_icon %}
 {% set folder_dom_id = folder.dom_id if folder.dom_id is defined else ('folder-' ~ folder.id) %}
 {% set is_unassigned = folder.is_unassigned|default(false) %}
 {% set students = folder.students|default([]) %}
@@ -7,7 +8,7 @@
 
 <details class="vpa-class-folder" id="{{ folder_dom_id }}" {% if folder_page|default(false) or (open_class_id and folder.id and open_class_id|string == folder.id|string) %}open{% endif %}>
     <summary>
-        <span class="vpa-folder-icon" aria-hidden="true"><i class="fas fa-folder{% if open_class_id and folder.id and open_class_id|string == folder.id|string %}-open{% endif %}"></i></span>
+        <span class="vpa-folder-icon dashboard-folder-icon" aria-hidden="true"><i class="fas fa-folder dashboard-folder-glyph-closed"></i><i class="fas fa-folder-open dashboard-folder-glyph-open"></i></span>
         <span class="vpa-folder-copy">
             <span class="folder-name">{{ folder.name }}</span>
             <span class="folder-meta">{{ folder.division_label }}{% if folder.grade_level %} · {{ folder.grade_level }}{% endif %}</span>
@@ -35,7 +36,7 @@
             {% if cabinet_mode == 'grades' and not is_unassigned and folder.id and not folder_page|default(false) %}
             {% set open_folder_endpoint = open_class_folder_endpoint|default('vpa_class_grade_folder') %}
             <a class="btn-vpa-gold" href="{{ url_for(open_folder_endpoint, class_id=folder.id, academic_year_id=display_year.id if display_year else none) }}">
-                <i class="fas fa-folder-open"></i> Open class folder
+                {{ folder_icon(is_open=true, size='compact') }} Open class folder
             </a>
             {% endif %}
             {% if cabinet_mode == 'grades' and not is_unassigned and folder.id and pending_releases %}
@@ -174,7 +175,7 @@
             {% endfor %}
         {% else %}
             <div class="vpa-empty-class">
-                <i class="fas fa-folder-open"></i>
+                {{ folder_icon(is_open=true, size='compact') }}
                 This class folder is empty — no students assigned for this session.
             </div>
         {% endif %}

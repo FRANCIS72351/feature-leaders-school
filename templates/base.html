@@ -284,6 +284,12 @@
             background: rgba(200, 40, 40, 0.06);
         }
 
+        .navbar-custom .navbar-toggler:focus-visible {
+            outline: 3px solid #167985;
+            outline-offset: 3px;
+            box-shadow: none !important;
+        }
+
         /* Dropdown Panel Modifications */
         .dropdown-menu-custom {
             border: 1px solid var(--border-soft);
@@ -663,6 +669,9 @@
         }
     </style>
     {% block styles %}{% endblock %}
+    {% if request.endpoint and ('dashboard' in request.endpoint or request.endpoint in ['staff_folders', 'business_class_students', 'registrar_class_students', 'class_create', 'principal_grade_entry', 'id_cards_folder_hub', 'vpa_grade_releases', 'vpa_transcript_releases', 'vpa_class_grade_folder', 'proprietor_senior_grade_releases', 'proprietor_senior_class_grade_folder', 'proprietor_senior_transcript_releases', 'proprietor_senior_class_transcript_folder', 'register_student', 'registry_period_sheets']) and current_user.is_authenticated %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard-system.css', v=4) }}">
+    {% endif %}
     {% block head %}{% endblock %}
 
     <!-- Brand intro: shown once per browser session, skipped for reduced-motion and printing -->
@@ -914,7 +923,7 @@
           <span class="flpa-intro-wordmark">FrancisTech</span>
         </h2>
         <div class="flpa-intro-step flpa-intro-step-2">
-          <img src="{{ url_for('static', filename='images/LOGO.png') }}" alt="" class="flpa-intro-crest" onerror="this.onerror=null;this.src='{{ school_logo_url }}';">
+          <img src="{{ url_for('static', filename='images/LOGO.png') }}" alt="" class="flpa-intro-crest" onerror="this.onerror=function(){this.style.visibility='hidden'};this.src='{{ url_for('static', filename='icons/icon-192.png') }}';">
           <p class="flpa-intro-school">Future Leaders Preparatory Academy</p>
         </div>
         <div class="flpa-intro-step flpa-intro-step-3">
@@ -930,7 +939,7 @@
       <div class="container">
         <a class="navbar-brand navbar-brand-custom" href="{{ url_for('index') }}">
           <span class="navbar-brand-stage">
-            <img src="{{ url_for('static', filename='images/LOGO.png') }}" alt="" class="navbar-logo" onerror="this.onerror=null;this.src='{{ school_logo_url }}';">
+            <img src="{{ url_for('static', filename='images/LOGO.png') }}" alt="" class="navbar-logo" onerror="this.onerror=function(){this.style.visibility='hidden'};this.src='{{ url_for('static', filename='icons/icon-192.png') }}';">
             <span class="navbar-brand-ticker" aria-hidden="true">
               <span class="navbar-brand-ticker-track">
                 <span class="navbar-brand-text">Future Leaders Preparatory Academy</span>
@@ -1047,7 +1056,7 @@
                 <li class="nav-item"><a class="nav-link" href="{{ url_for('staff_id_cards_folder') }}"><i class="fas fa-id-badge fa-sm me-1"></i> Staff ID Cards</a></li>
               {% endif %}
               {% if can_open_staff_folders %}
-                <li class="nav-item"><a class="nav-link" href="{{ url_for('staff_folders') }}"><i class="fas fa-folder-open fa-sm me-1"></i> Staff Folders</a></li>
+                <li class="nav-item"><a class="nav-link" href="{{ url_for('staff_folders') }}">{% if request.endpoint and ('dashboard' in request.endpoint or request.endpoint == 'register_student') and current_user.is_authenticated %}{% from 'macros/dashboard_ui.html' import folder_icon %}<span class="me-1">{{ folder_icon(size='compact') }}</span>{% else %}<i class="fas fa-folder-open fa-sm me-1" aria-hidden="true"></i>{% endif %} Staff Folders</a></li>
               {% endif %}
               
               <li class="nav-item"><a class="nav-link" href="{{ url_for('events_list') }}"><i class="fas fa-calendar-alt fa-sm me-1"></i> Events</a></li>
@@ -1064,12 +1073,20 @@
       </div>
     </nav>
 
+    {% set dashboard_shell = request.endpoint and 'dashboard' in request.endpoint and current_user.is_authenticated %}
+    {% if dashboard_shell %}
+    <div class="dashboard-app-shell">
+      {% include 'partials/dashboard_sidebar.html' %}
+      <div class="dashboard-app-main">
+        {% include 'partials/dashboard_header.html' %}
+    {% endif %}
+
     <!-- Main Dynamic Content Wrapper -->
     <div class="container my-4 site-main">
       {% if request.endpoint and 'dashboard' in request.endpoint and current_user.is_authenticated %}
         <div class="dashboard-welcome-banner" role="region" aria-label="Dashboard welcome message">
           <div class="dashboard-welcome-brand">
-            <img src="{{ url_for('static', filename='images/LOGO.png') }}" alt="School logo" class="dashboard-welcome-logo" onerror="this.onerror=null;this.src='{{ school_logo_url }}';">
+            <img src="{{ url_for('static', filename='images/LOGO.png') }}" alt="School logo" class="dashboard-welcome-logo" onerror="this.onerror=function(){this.style.visibility='hidden'};this.src='{{ url_for('static', filename='icons/icon-192.png') }}';">
             <div>
               <p class="dashboard-welcome-title">Welcome to Your {{ dashboard_role_label }} Dashboard</p>
               <p class="dashboard-welcome-sub">Professional school management workspace</p>
@@ -1102,7 +1119,10 @@
 
       {% block content %}{% endblock %}
     </div>
-
+    {% if dashboard_shell %}
+      </div>
+    </div>
+    {% endif %}
     {% block footer %}
       {% include '_site_footer.html' %}
     {% endblock %}

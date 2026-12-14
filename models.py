@@ -952,6 +952,7 @@ class StudentRegistryDocument(db.Model):
     file_path = db.Column(db.String(500), nullable=False)
     mime_type = db.Column(db.String(120), nullable=True)
     ocr_text = db.Column(db.Text, nullable=True)
+    has_ocr_text = db.column_property(db.func.length(ocr_text) > 0)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
 
     student = db.relationship(
@@ -1337,11 +1338,30 @@ class Grade(db.Model):
         db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     entered_by_role = db.Column(db.String(30), nullable=True)
+    entry_mode = db.Column(db.String(20), nullable=False, default="teacher", server_default="teacher")
+    entered_by_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    proxy_reason = db.Column(db.Text, nullable=True)
+    is_summer_school = db.Column(db.Boolean, nullable=False, default=False, server_default="0")
+    summer_completion_status = db.Column(db.String(20), nullable=True)
+    summer_completed_at = db.Column(db.DateTime, nullable=True)
 
     __table_args__ = (
         db.Index("ix_grades_year_student", "academic_year_id", "student_id"),
         db.Index("ix_grades_year_class", "academic_year_id", "class_id"),
         db.Index("ix_grades_student", "student_id"),
+        db.Index(
+            "ix_grades_year_class_subject_period",
+            "academic_year_id",
+            "class_id",
+            "subject_name",
+            "marking_period",
+        ),
+        db.Index("ix_grades_entry_mode", "entry_mode"),
+        db.Index("ix_grades_summer_school", "is_summer_school"),
     )
 
     # ORM Relationships mapping
@@ -1349,6 +1369,7 @@ class Grade(db.Model):
     teacher = db.relationship("Teacher", backref=db.backref("grades_ledger", lazy="dynamic"))
     klass = db.relationship("Class", backref=db.backref("grades_ledger", lazy="dynamic"))
     entered_by_user = db.relationship("User", foreign_keys=[entered_by_user_id])
+    entered_by = db.relationship("User", foreign_keys=[entered_by_id])
 
     @property
     def final_average(self):

@@ -1,0 +1,397 @@
+{% extends "base.html" %}
+{% block title %}VPI Gradebook{% endblock %}
+
+{% block content %}
+<style>
+  .vpi-gradebook {
+    --navy:#101820; --teal:#167985; --red:#c82828;
+    --surface:#f8fafc; --ink:#1f2937;
+  }
+  .vpi-gradebook .gb-shell {
+    background:#fff;border:1px solid #e5e7eb;border-radius:16px;
+    box-shadow:0 14px 36px rgba(16,24,32,.08);overflow:hidden;
+  }
+  .vpi-gradebook .gb-header {
+    padding:22px 24px;background:linear-gradient(135deg,var(--navy),#192b3a);
+    color:#fff;border-bottom:4px solid var(--teal);
+  }
+  .vpi-gradebook .gb-tabs {display:flex;gap:8px;padding:14px 18px 0;background:#f1f5f9;}
+  .vpi-gradebook .gb-tab {
+    padding:10px 16px;border:1px solid #d1d5db;border-bottom:0;border-radius:10px 10px 0 0;
+    background:#e9eef4;color:#334155;text-decoration:none;font-weight:800;white-space:nowrap;
+  }
+  .vpi-gradebook .gb-tab.active {background:#fff;color:var(--navy);border-color:#cbd5e1;}
+  .vpi-gradebook .work-toolbar {
+    display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;
+    padding:18px;background:#fff;border-bottom:1px solid #e5e7eb;
+  }
+  .vpi-gradebook .work-toolbar label {display:block;font-size:.75rem;font-weight:800;color:#64748b;margin-bottom:5px;}
+  .vpi-gradebook .table-responsive-wrapper {overflow:auto;border:1px solid #dbe3ec;border-radius:10px;margin:18px;}
+  .vpi-gradebook .grade-table {width:100%;min-width:1040px;border-collapse:separate;border-spacing:0;font-size:.88rem;}
+  .vpi-gradebook .grade-table th {
+    position:sticky;top:0;z-index:3;background:var(--navy);color:#fff;
+    padding:10px 8px;text-align:center;border-right:1px solid rgba(255,255,255,.08);
+  }
+  .vpi-gradebook .grade-table td {padding:7px 8px;border-bottom:1px solid #e5e7eb;background:#fff;vertical-align:middle;}
+  .vpi-gradebook .grade-table tr:hover td {background:#f8fafc;}
+  .vpi-gradebook .score-col,.vpi-gradebook .col-max {display:block;}
+  .vpi-gradebook .col-max {font-size:.62rem;color:#fef3c7;margin-top:2px;}
+  .vpi-gradebook .score-input {
+    width:68px;height:38px;text-align:center;border:1px solid #cbd5e1;border-radius:8px;
+    font-weight:800;color:var(--navy);background:#fff;
+  }
+  .vpi-gradebook .score-input:focus-visible {border-color:var(--teal);}
+  .vpi-gradebook tr.submitted-row td {background:#fff7ed;}
+  .vpi-gradebook tr.finalized-row td {background:#f1f5f9;}
+  .vpi-gradebook .entry-badge {
+    display:inline-flex;border-radius:999px;padding:4px 8px;font-size:.68rem;font-weight:900;
+    border:1px solid transparent;margin-left:6px;
+  }
+  .vpi-gradebook .entry-teacher {background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;}
+  .vpi-gradebook .entry-proxy {background:#fff7ed;color:#c2410c;border-color:#fdba74;}
+  .vpi-gradebook .entry-summer {background:#ecfdf5;color:#166534;border-color:#86efac;}
+  .vpi-gradebook .status-badge {display:inline-flex;border-radius:999px;padding:4px 8px;font-size:.68rem;font-weight:900;}
+  .vpi-gradebook .status-badge.published {background:#dcfce7;color:#166534;}
+  .vpi-gradebook .status-badge.draft {background:#fef3c7;color:#92400e;}
+  .vpi-gradebook .status-badge.pending {background:#f1f5f9;color:#475569;}
+  .vpi-gradebook .cell-total-pill {display:inline-flex;min-width:54px;justify-content:center;padding:5px 8px;border-radius:999px;background:#e2e8f0;font-weight:900;color:var(--navy);}
+  .vpi-gradebook .cell-grade-badge {display:inline-flex;min-width:38px;height:38px;align-items:center;justify-content:center;border-radius:50%;font-weight:900;}
+  .vpi-gradebook .grade-a {background:#dcfce7;color:#166534;}
+  .vpi-gradebook .grade-b {background:#dbeafe;color:#1d4ed8;}
+  .vpi-gradebook .grade-c {background:#fef3c7;color:#92400e;}
+  .vpi-gradebook .grade-d {background:#fee2e2;color:#991b1b;}
+  .vpi-gradebook .grade-dash {background:#f1f5f9;color:#64748b;}
+  .vpi-gradebook .student-photo {width:44px;height:44px;border-radius:50%;object-fit:cover;border:2px solid #e2e8f0;}
+  .vpi-gradebook .gb-footer {
+    display:flex;justify-content:space-between;align-items:center;gap:16px;padding:18px;
+    border-top:1px solid #e5e7eb;background:#f8fafc;
+  }
+  .vpi-gradebook .btn-save-draft,.vpi-gradebook .btn-save-main {
+    border:0;border-radius:9px;padding:10px 16px;font-weight:900;
+  }
+  .vpi-gradebook .btn-save-draft {background:#e2e8f0;color:#334155;}
+  .vpi-gradebook .btn-save-main {background:var(--red);color:#fff;}
+  .vpi-gradebook .proxy-reason {
+    width:100%;max-width:520px;border:1px solid #cbd5e1;border-radius:9px;padding:9px 12px;
+  }
+  .vpi-gradebook .summer-status {min-width:118px;border:1px solid #cbd5e1;border-radius:8px;padding:7px;}
+  .vpi-gradebook :focus-visible {
+    outline:3px solid var(--teal);
+    outline-offset:2px;
+  }
+  .vpi-gradebook .table-responsive-wrapper:focus-visible {outline-offset:3px;}
+  @media (max-width:991px) {
+    .vpi-gradebook .work-toolbar {grid-template-columns:repeat(2,minmax(0,1fr));}
+  }
+  @media (max-width:575px) {
+    .vpi-gradebook .gb-header {padding:16px;}
+    .vpi-gradebook .gb-tabs {overflow-x:auto;}
+    .vpi-gradebook .work-toolbar {grid-template-columns:1fr;}
+    .vpi-gradebook .gb-footer {flex-direction:column;align-items:stretch;}
+  }
+  @media (prefers-reduced-motion:reduce) {
+    .vpi-gradebook *, .vpi-gradebook *::before, .vpi-gradebook *::after {
+      scroll-behavior:auto !important;
+      animation-duration:.01ms !important;
+      animation-iteration-count:1 !important;
+      transition-duration:.01ms !important;
+    }
+  }
+</style>
+
+<div class="container-fluid py-4 vpi-gradebook">
+  <div class="gb-shell">
+    <div class="gb-header d-flex flex-column flex-md-row justify-content-between gap-3">
+      <div>
+        <a href="{{ url_for('vpi_dashboard', academic_year_id=display_year.id if display_year else none) }}" class="text-white-50 small text-decoration-none">
+          <i class="fas fa-arrow-left me-1"></i>VPI Dashboard
+        </a>
+        <h2 class="h4 fw-bold mb-1 mt-2"><i class="fas fa-book-open me-2"></i>VPI Gradebook</h2>
+        <p class="small mb-0 text-white-50">Administrative proxy entry and summer remediation</p>
+      </div>
+      <div class="text-md-end small">
+        <div><strong>Session:</strong> {{ display_year.name if display_year else 'Not configured' }}</div>
+        <div><strong>Mode:</strong> {{ 'Summer School' if mode == 'summer' else 'Teacher Proxy Entry' }}</div>
+      </div>
+    </div>
+
+    <nav class="gb-tabs" aria-label="Gradebook mode">
+      <a class="gb-tab {% if mode == 'proxy' %}active{% endif %}" {% if mode == 'proxy' %}aria-current="page"{% endif %} href="{{ url_for('vpi_gradebook', academic_year_id=display_year.id if display_year else none, mode='proxy', class_id=class_id or none, subject=subject_name or none, period=period) }}">
+        <i class="fas fa-user-check me-1"></i>Teacher Proxy Entry
+      </a>
+      <a class="gb-tab {% if mode == 'summer' %}active{% endif %}" {% if mode == 'summer' %}aria-current="page"{% endif %} href="{{ url_for('vpi_gradebook', academic_year_id=display_year.id if display_year else none, mode='summer', class_id=class_id or none, subject=subject_name or none, remediation_only=1 if remediation_only else none) }}">
+        <i class="fas fa-sun me-1"></i>Summer School Gradebook
+      </a>
+    </nav>
+
+    <form method="get" action="{{ url_for('vpi_gradebook') }}" class="work-toolbar">
+      <input type="hidden" name="mode" value="{{ mode }}">
+      <div>
+        <label for="gradebookYear">Academic Year</label>
+        <select id="gradebookYear" name="academic_year_id" class="form-select form-select-sm" onchange="this.form.submit()">
+          {% for year in years %}
+          <option value="{{ year.id }}" {% if display_year and year.id == display_year.id %}selected{% endif %}>{{ year.name }}</option>
+          {% else %}
+          <option value="">No academic years available</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="gradebookClass">Class / Grade</label>
+        <select id="gradebookClass" name="class_id" class="form-select form-select-sm" onchange="this.form.submit()">
+          {% for class_option in classes %}
+          <option value="{{ class_option.id }}" {% if class_option.id == class_id %}selected{% endif %}>{{ class_option.name }}{% if class_option.grade_level %} · Grade {{ class_option.grade_level }}{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="gradebookSubject">Subject</label>
+        <select id="gradebookSubject" name="subject" class="form-select form-select-sm" onchange="this.form.submit()">
+          {% for subject in subjects %}
+          <option value="{{ subject }}" {% if subject == subject_name %}selected{% endif %}>{{ subject }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% if mode == 'proxy' %}
+      <div>
+        <label for="gradebookPeriod">Grading Period</label>
+        <select id="gradebookPeriod" name="period" class="form-select form-select-sm" onchange="this.form.submit()">
+          {% for period_num, period_name in grading_periods %}
+          <option value="{{ period_num }}" {% if period_num == period %}selected{% endif %}>{{ period_name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% else %}
+      <div>
+        <label for="remediationOnly">Student Scope</label>
+        <select id="remediationOnly" name="remediation_only" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="0" {% if not remediation_only %}selected{% endif %}>All enrolled students</option>
+          <option value="1" {% if remediation_only %}selected{% endif %}>Remediation / summer candidates</option>
+        </select>
+      </div>
+      {% endif %}
+      <div>
+        <label for="gradebookSearch">Student Search</label>
+        <input id="gradebookSearch" type="search" class="form-control form-control-sm" placeholder="Name or student ID" aria-controls="gradeTable">
+      </div>
+    </form>
+
+    {% if lock_reason %}
+    <div class="alert alert-warning mx-3 mt-3 mb-0"><i class="fas fa-lock me-1"></i>{{ lock_reason }}</div>
+    {% endif %}
+
+    {% if klass and subject_name %}
+    <form method="post" action="{{ url_for('vpi_gradebook_save') }}" id="vpiGradebookForm" class="vpi-gradebook-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="mode" value="{{ mode }}">
+      {% if display_year %}<input type="hidden" name="academic_year_id" value="{{ display_year.id }}">{% endif %}
+      <input type="hidden" name="class_id" value="{{ klass.id }}">
+      <input type="hidden" name="subject" value="{{ subject_name }}">
+      <input type="hidden" name="period" value="{{ period }}">
+      {% if mode == 'summer' %}<input type="hidden" name="remediation_only" value="{{ 1 if remediation_only else 0 }}">{% endif %}
+
+      <div class="px-3 pt-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="small text-muted">
+          <strong class="text-dark">{{ klass.name }}</strong>
+          · {{ subject_name }}
+          {% if mode == 'proxy' %}· {{ period_label }}{% else %}· Summer remediation{% endif %}
+        </div>
+        {% if mode == 'proxy' %}
+        <div class="small">
+          <strong>Assigned Teacher:</strong>
+          {{ assigned_teacher.full_name if assigned_teacher else 'No teacher assigned' }}
+        </div>
+        {% endif %}
+      </div>
+
+      {% if mode == 'proxy' %}
+      <div class="px-3 pt-3">
+        <label for="proxyReason" class="form-label small fw-bold">Proxy Reason <span class="text-danger">*</span></label>
+        <input id="proxyReason" name="proxy_reason" type="text" class="proxy-reason" maxlength="500" placeholder="e.g. Teacher Unavailable, Administrative Override">
+      </div>
+      {% endif %}
+
+      <div class="table-responsive-wrapper" role="region" aria-label="Grade entries" tabindex="0">
+        <table id="gradeTable" class="grade-table">
+          <caption class="visually-hidden">{{ klass.name }} {{ subject_name }} grade entries for {{ display_year.name if display_year else 'no academic year' }}</caption>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Student</th>
+              <th>Student ID</th>
+              {% if period in [7,8] %}
+              <th>Exam <span class="col-max">/ 100</span></th>
+              {% else %}
+              {% for key, code, label, max_score in period_component_specs %}
+              <th class="score-col" title="{{ label }} — {{ max_score|int }} points">{{ code }}<span class="col-max">{{ max_score|int }} pts</span></th>
+              {% endfor %}
+              {% endif %}
+              <th>Total</th>
+              <th>Grade</th>
+              <th>Entry</th>
+              {% if mode == 'summer' %}<th>Remediation</th>{% endif %}
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for student in roster %}
+            {% set existing = grade_rows.get(student.id) %}
+            {% set total_score = existing.score if existing and existing.score is not none else none %}
+            {% set letter = (total_score|grade_letter) if total_score is not none else '—' %}
+            {% set submitted = existing and existing.submitted %}
+            {% set final = existing and existing.is_finalized %}
+            <tr data-student-id="{{ student.id }}" data-student-search="{{ student.full_name }} {{ student.student_id }}" class="{% if submitted %}submitted-row{% endif %}{% if final %} finalized-row{% endif %}">
+              <td class="text-center fw-bold text-secondary">{{ loop.index }}</td>
+              <td>
+                <div class="d-flex align-items-center gap-2">
+                  <img class="student-photo" src="{{ student.photo_url or default_avatar_url }}" alt="{{ student.full_name }}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='{{ default_avatar_url }}';">
+                  <strong>{{ student.full_name }}</strong>
+                </div>
+              </td>
+              <td>{{ student.student_id }}</td>
+              {% if period in [7,8] %}
+              <td class="text-center">
+                <input type="number" step="0.1" min="0" max="100" class="score-input field-exam" name="exam_{{ student.id }}" value="{{ existing.score if existing and existing.score is not none else '' }}" {% if lock_reason %}disabled{% endif %}>
+              </td>
+              {% else %}
+              {% set comps = component_rows.get(student.id, {}) if component_rows else {} %}
+              {% for key, code, label, max_score in period_component_specs %}
+              <td class="text-center">
+                <input type="number" step="0.1" min="0" max="{{ max_score|int }}" class="score-input ca-input" data-ceiling="{{ max_score|int }}" name="{{ key }}_{{ student.id }}" value="{{ comps.get(key, '') }}" title="{{ label }}" {% if lock_reason %}disabled{% endif %}>
+              </td>
+              {% endfor %}
+              {% endif %}
+              <td class="text-center"><span class="cell-total-pill cell-total">{% if total_score is not none %}{{ '%.0f'|format(total_score) }}{% else %}—{% endif %}</span></td>
+              <td class="text-center"><span class="cell-grade-badge cell-grade grade-{{ letter|lower }}">{{ letter }}</span></td>
+              <td class="text-center">
+                {% if existing and existing.entry_mode == 'vpi_proxy' %}
+                <span class="entry-badge entry-proxy">VPI Proxy</span>
+                {% elif existing and existing.entry_mode == 'summer_school' %}
+                <span class="entry-badge entry-summer">Summer School</span>
+                {% else %}
+                <span class="entry-badge entry-teacher">Teacher</span>
+                {% endif %}
+                {% if existing and existing.proxy_reason %}
+                <div class="small text-muted mt-1">{{ existing.proxy_reason[:34] }}{% if existing.proxy_reason|length > 34 %}…{% endif %}</div>
+                {% endif %}
+              </td>
+              {% if mode == 'summer' %}
+              <td class="text-center">
+                <select class="summer-status" name="summer_status_{{ student.id }}" {% if lock_reason %}disabled{% endif %}>
+                  <option value="pending" {% if not existing or existing.summer_completion_status == 'pending' %}selected{% endif %}>Pending</option>
+                  <option value="remediation" {% if existing and existing.summer_completion_status == 'remediation' %}selected{% endif %}>Remediation</option>
+                  <option value="completed" {% if existing and existing.summer_completion_status == 'completed' %}selected{% endif %}>Completed</option>
+                </select>
+              </td>
+              {% endif %}
+              <td class="text-center">
+                {% if existing and existing.is_finalized %}
+                <span class="status-badge pending">Finalized</span>
+                {% elif existing and existing.submitted %}
+                <span class="status-badge published">Published</span>
+                {% elif existing and total_score is not none %}
+                <span class="status-badge draft">Draft</span>
+                {% else %}
+                <span class="status-badge pending">Pending</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="11" class="text-center py-5 text-muted">No students match this class/filter.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div id="gradebookSearchEmpty" class="px-3 py-3 text-center text-muted" role="status" hidden>No students match this search.</div>
+
+      <div class="gb-footer">
+        <div class="small text-muted">
+          Passing standard: <strong>{{ moe_passing_score }}%</strong>.
+          {% if mode == 'proxy' %}Yellow rows are already published and require explicit overwrite confirmation.{% else %}Summer grades use separate rows and do not replace regular-term grades.{% endif %}
+        </div>
+        <div class="d-flex gap-2">
+          {% if mode == 'proxy' %}
+          <button type="submit" name="publish_action" value="draft" class="btn-save-draft"><i class="fas fa-save me-1"></i>Save Draft</button>
+          <button type="submit" name="publish_action" value="publish" class="btn-save-main"><i class="fas fa-check me-1"></i>Save &amp; Publish</button>
+          {% else %}
+          <button type="submit" class="btn-save-main" {% if lock_reason %}disabled{% endif %}><i class="fas fa-save me-1"></i>Save Summer Grades</button>
+          {% endif %}
+        </div>
+      </div>
+    </form>
+    {% else %}
+    <div class="sheet-empty m-4 py-5 text-center">
+      <strong>Select a class and subject to begin</strong>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<script>
+(function () {
+  function getLetter(total) {
+    if (total >= 90) return 'A';
+    if (total >= 80) return 'B';
+    if (total >= 70) return 'C';
+    return 'D';
+  }
+  function setGradeClass(el, letter) {
+    el.className = 'cell-grade-badge cell-grade grade-' + (letter === '—' ? 'dash' : letter.toLowerCase());
+    el.textContent = letter;
+  }
+  const table = document.getElementById('gradeTable');
+  if (table) {
+    table.addEventListener('input', function (event) {
+      if (!event.target.classList.contains('score-input')) return;
+      const cap = parseFloat(event.target.getAttribute('data-ceiling') || event.target.max);
+      const raw = parseFloat(event.target.value);
+      if (!isNaN(cap) && !isNaN(raw) && raw > cap) event.target.value = cap;
+      const row = event.target.closest('tr');
+      const exam = row.querySelector('.field-exam');
+      const components = row.querySelectorAll('.ca-input');
+      let total = 0;
+      if (components.length) {
+        components.forEach(function (input) { total += parseFloat(input.value) || 0; });
+      } else if (exam) {
+        total = parseFloat(exam.value) || 0;
+      }
+      row.querySelector('.cell-total').textContent = total ? total.toFixed(0) : '0';
+      setGradeClass(row.querySelector('.cell-grade'), total ? getLetter(total) : '—');
+    });
+  }
+  const search = document.getElementById('gradebookSearch');
+  if (search && table) {
+    search.addEventListener('input', function () {
+      const needle = (search.value || '').trim().toLowerCase();
+      const rows = table.querySelectorAll('tbody tr[data-student-id]');
+      let visibleRows = 0;
+      rows.forEach(function (row) {
+        const hay = (row.dataset.studentSearch || '').toLowerCase();
+        row.hidden = Boolean(needle && hay.indexOf(needle) === -1);
+        if (!row.hidden) visibleRows += 1;
+      });
+      const emptyState = document.getElementById('gradebookSearchEmpty');
+      if (emptyState) emptyState.hidden = !needle || visibleRows > 0;
+    });
+  }
+  const form = document.getElementById('vpiGradebookForm');
+  if (form) {
+    form.addEventListener('submit', function (event) {
+      if (event.submitter && event.submitter.value === 'draft') return;
+      const hasSubmitted = form.querySelector('tr.submitted-row');
+      if (!hasSubmitted) return;
+      if (form.querySelector('input[name="overwrite_confirmed"]')) return;
+      if (!window.confirm('At least one row is already published by a teacher. Confirm that you want VPI to overwrite the submitted score(s)?')) {
+        event.preventDefault();
+        return;
+      }
+      const confirmed = document.createElement('input');
+      confirmed.type = 'hidden';
+      confirmed.name = 'overwrite_confirmed';
+      confirmed.value = '1';
+      form.appendChild(confirmed);
+    });
+  }
+})();
+</script>
+{% endblock %}

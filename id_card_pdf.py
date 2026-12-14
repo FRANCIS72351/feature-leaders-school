@@ -603,7 +603,7 @@ def _draw_header_logo(c, x, y, size, logo):
     c.circle(x + size / 2.0, y + size / 2.0, size / 2.0, stroke=0, fill=1)
     if not logo:
         return
-        inset = 0.6 * mm
+    inset = 0.6 * mm
     _pdf_draw_image(c, logo, x + inset, y + inset, size - 2 * inset, size - 2 * inset)
 
 
@@ -1207,13 +1207,11 @@ def _draw_front(c, x, y, card, assets):
     c.restoreState()
 
     parent_name = resolve_id_card_parent_name(student, card)
-    phone = getattr(student, 'parent_phone', None) or brand.get('phones')
     rows = [
         ('Student Name:', getattr(student, 'full_name', None) or '—'),
-        ('Parent / Guardian:', parent_name or '—'),
+        ('Parent/Guardian:', parent_name or '—'),
         ('Student ID:', getattr(student, 'student_id', None) or '—'),
         ('Class:', card.get('class_label') or assets.get('class_label') or '—'),
-        ('Phone:', phone or '—'),
     ]
     if year_label:
         rows.append(('Session:', year_label))
@@ -1263,7 +1261,7 @@ def _draw_front(c, x, y, card, assets):
     c.setLineWidth(0.35 * mm)
     c.line(sig_x, sig_line_y, sig_x + sig_w, sig_line_y)
     c.setFillColor(MUTED)
-    c.setFont('Helvetica-Bold', 4.2)
+    c.setFont('Helvetica-Bold', 4.5)
     c.drawCentredString(x + CARD_W / 2.0, sig_line_y - 2.0 * mm, "HOLDER'S SIGNATURE")
 
     c.setFillColor(GOLD)

@@ -39,7 +39,7 @@
                     <label for="photo-camera" class="btn-camera"><i class="fas fa-camera me-1"></i> Take photo with camera</label>
                     <div class="staff-preview">
                         {% if photo_url %}
-                            <img id="photo-preview" src="{{ photo_url }}" alt="{{ user.full_name }}">
+                            <img id="photo-preview" src="{{ photo_url }}" alt="{{ user.full_name }}" onerror="this.onerror=null;this.src='{{ default_avatar_url }}';">
                         {% else %}
                             <img id="photo-preview" src="" alt="{{ user.full_name }}" hidden>
                             <span id="photo-empty" class="text-muted">No staff photo uploaded yet.</span>
@@ -52,7 +52,7 @@
                     <input type="file" id="signature" name="signature" class="form-control" accept="image/*">
                     <div class="staff-preview">
                         {% if signature_url %}
-                            <img src="{{ signature_url }}" alt="Signature for {{ user.full_name }}">
+                            <img src="{{ signature_url }}" alt="Signature for {{ user.full_name }}" onerror="this.onerror=null;this.style.visibility='hidden';">
                         {% else %}
                             <span class="signature-mark">{{ signature_mark }}</span>
                         {% endif %}

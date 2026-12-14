@@ -246,7 +246,7 @@
                     <label class="enroll-help-label small mb-1" for="photo">Student Photo</label>
                     <div class="id-photo-well" id="photoWell" aria-live="polite">
                         {% if student.has_id_photo %}
-                        <img src="{{ student.photo_url }}" alt="Current student ID photo" id="photoPreview" style="width:100%;height:100%;object-fit:cover;">
+                        <img src="{{ student.photo_url }}" alt="Current student ID photo" id="photoPreview" style="width:100%;height:100%;object-fit:cover;" onerror="this.onerror=null;this.src='{{ default_avatar_url }}';">
                         <div class="id-photo-empty" id="photoEmpty" hidden>
                             <i class="fas fa-id-badge" aria-hidden="true"></i>
                             <span>No photo on file</span>
@@ -267,7 +267,7 @@
             {% if parent_report_qr_data_uri %}
             <div class="mb-4 p-3 rounded" style="border:1px dashed rgba(0,242,255,0.25);background:rgba(0,242,255,0.04);">
                 <div class="d-flex flex-wrap align-items-center gap-3">
-                    <img src="{{ parent_report_qr_data_uri }}" alt="Parent report QR preview" width="96" height="96" style="background:#fff;padding:6px;border-radius:8px;">
+                    {% if parent_report_qr_data_uri %}<img src="{{ parent_report_qr_data_uri }}" alt="Parent report QR preview" width="96" height="96" style="background:#fff;padding:6px;border-radius:8px;" onerror="this.onerror=null;this.style.visibility='hidden';">{% endif %}
                     <div class="flex-grow-1" style="min-width:200px;">
                         <div class="text-cyan fw-semibold small mb-1">Parent Report QR (printed on report card)</div>
                         <p class="text-muted small mb-1">Parents scan with a phone camera — no login. Verify with parent PIN or phone last 4 digits.</p>

@@ -567,6 +567,72 @@ class GradeReleaseAccessTestCase(unittest.TestCase):
         )
         self.assertIn(STUDENT_REPORT_CARD_HOLD_MESSAGE.encode(), pending_report.data)
 
+    def test_selected_period_shows_all_approved_periods_through_selection(self):
+        with self.app.app_context():
+            first_release = db.session.get(GradeRelease, self.release_id)
+            first_release.status = GradeRelease.STATUS_APPROVED
+            added_grades = [
+                Grade(
+                    student_id=self.student_id,
+                    academic_year_id=self.year_id,
+                    class_id=self.class_id,
+                    subject='Mathematics',
+                    subject_name='Mathematics',
+                    score=score,
+                    marking_period=period,
+                    period=period,
+                    submitted=True,
+                )
+                for period, score in ((2, 76), (3, 91), (4, 60), (7, 70))
+            ]
+            added_releases = [
+                GradeRelease(
+                    academic_year_id=self.year_id,
+                    class_id=self.class_id,
+                    period=period,
+                    status=GradeRelease.STATUS_APPROVED,
+                )
+                for period in (2, 3, 4, 7)
+            ]
+            db.session.add_all(added_grades + added_releases)
+            db.session.flush()
+            self.created['grades'].extend(grade.id for grade in added_grades)
+            self.created['releases'].extend(release.id for release in added_releases)
+            db.session.commit()
+
+            student = db.session.get(Student, self.student_id)
+            period_two = build_report_card_structured_data(
+                student, self.year_id, approved_only=True, view_period=2,
+            )
+            period_two_math = next(
+                row for row in period_two['subjects'] if row['name'] == 'Mathematics'
+            )
+            self.assertEqual(period_two_math['p1'], 88)
+            self.assertEqual(period_two_math['p2'], 76)
+            self.assertEqual(period_two_math['p3'], '')
+
+            first_semester_exam = build_report_card_structured_data(
+                student, self.year_id, approved_only=True, view_period=7,
+            )
+            exam_math = next(
+                row for row in first_semester_exam['subjects']
+                if row['name'] == 'Mathematics'
+            )
+            self.assertEqual(exam_math['p1'], 88)
+            self.assertEqual(exam_math['p2'], 76)
+            self.assertEqual(exam_math['p3'], 91)
+            self.assertEqual(exam_math['exam'], 70)
+            self.assertEqual(exam_math['p4'], '')
+
+        self._login(self.student_user_id)
+        response = self.client.get(
+            f'/student/grade-sheet?academic_year_id={self.year_id}&period=2'
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'>88<', response.data)
+        self.assertIn(b'>76<', response.data)
+        self.assertNotIn(b'>91<', response.data)
+
     def test_republish_period_two_does_not_hide_period_one(self):
         with self.app.app_context():
             release = db.session.get(GradeRelease, self.release_id)

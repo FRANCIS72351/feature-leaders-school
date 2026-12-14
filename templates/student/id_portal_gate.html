@@ -111,7 +111,7 @@
     {% set brand = school_print_brand %}
     <div class="wrap">
         <div class="brand">
-            <img src="{{ school_logo_url }}" alt="">
+            <img src="{{ school_logo_url }}" alt="" onerror="this.onerror=null;this.style.visibility='hidden';">
             <div>
                 <h1>{{ brand.name }}</h1>
                 <p>Official student ID access</p>
@@ -123,7 +123,7 @@
                 <p>Sign in to open grades, attendance, and school records.</p>
             </div>
             {% if valid and student %}
-            <img class="photo" src="{{ student.photo_url }}" alt="">
+            <img class="photo" src="{{ student.photo_url }}" alt="" onerror="this.onerror=null;this.src='{{ default_avatar_url }}';">
             <div class="body">
                 {% with messages = get_flashed_messages(with_categories=true) %}
                     {% for category, message in messages %}

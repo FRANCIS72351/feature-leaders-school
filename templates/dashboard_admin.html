@@ -239,7 +239,7 @@
     }
 </style>
 
-<div class="container-fluid py-3 admin-terminal pro-dashboard">
+<div class="container-fluid py-3 admin-terminal pro-dashboard dashboard-ui">
 
     {% if not system_is_active %}
     <div class="alert alert-danger border-danger bg-danger bg-opacity-10 mb-4" data-aos="fade-down">
@@ -467,7 +467,7 @@
                 <h6 class="text-muted small text-uppercase mb-3">Operator Identity Profile</h6>
                 <div class="d-flex align-items-center gap-3">
                     <div class="profile-img-container shadow">
-                        <img src="{{ url_for('static', filename='images/pro.png') }}" alt="Verified Engineer Signature Avatar Image" id="profile-pic">
+                        <img src="{{ url_for('static', filename='images/pro.png') }}" alt="Operator profile portrait" id="profile-pic" onerror="this.onerror=function(){this.style.visibility='hidden'};this.alt='Default avatar';this.src='{{ url_for('static', filename='images/default-avatar.png') }}';">
                         <div class="scanning-bar"></div>
                     </div>
                     <div>

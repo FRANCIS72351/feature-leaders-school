@@ -1,0 +1,32 @@
+{% macro page_header(title, subtitle='', eyebrow='Workspace') -%}
+<header class="dashboard-page-heading">
+    <p class="dashboard-eyebrow">{{ eyebrow }}</p>
+    <h1>{{ title }}</h1>
+    {% if subtitle %}<p class="dashboard-page-subtitle">{{ subtitle }}</p>{% endif %}
+</header>
+{%- endmacro %}
+
+{% macro kpi(label, value, detail='', tone='teal') -%}
+<section class="dashboard-kpi dashboard-kpi--{{ tone }}" aria-label="{{ label }}">
+    <p class="dashboard-kpi-label">{{ label }}</p>
+    <p class="dashboard-kpi-value">{{ value }}</p>
+    {% if detail %}<p class="dashboard-kpi-detail">{{ detail }}</p>{% endif %}
+</section>
+{%- endmacro %}
+
+{% macro status_badge(label, tone='neutral') -%}
+<span class="dashboard-status dashboard-status--{{ tone }}">{{ label }}</span>
+{%- endmacro %}
+
+{% macro folder_icon(is_open=false, size='') -%}
+<span class="dashboard-folder-icon{% if is_open %} is-open{% endif %}{% if size %} dashboard-folder-icon--{{ size }}{% endif %}" aria-hidden="true">
+    <i class="fas fa-folder{% if is_open %}-open{% endif %}"></i>
+</span>
+{%- endmacro %}
+
+{% macro table_section(title='') -%}
+<section class="dashboard-table-section">
+    {% if title %}<h2 class="dashboard-table-title">{{ title }}</h2>{% endif %}
+    <div class="dashboard-table-scroll">{{ caller() }}</div>
+</section>
+{%- endmacro %}

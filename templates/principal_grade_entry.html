@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'macros/dashboard_ui.html' import folder_icon %}
 {% block title %}Principal Grade Review{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/grading_hub.css') }}?v=20261120">
@@ -174,7 +175,7 @@
         {% endfor %}
         {% else %}
         <div class="col-12 text-center py-5 text-cyan small">
-            <i class="fas fa-folder-open opacity-25 me-1.5"></i>
+            {{ folder_icon(is_open=true, size='compact') }}
             {% if search_class %}No classes match your filter.{% else %}No classes are configured yet.{% endif %}
         </div>
         {% endif %}

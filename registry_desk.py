@@ -3,9 +3,10 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from sqlalchemy.orm import joinedload
 
 import constants as _constants
-from models import RegistryDailyHandover, StudentPayment, db
+from models import RegistryDailyHandover, Student, StudentPayment, db
 
 CURRENCY_USD = getattr(_constants, 'CURRENCY_USD', 'USD')
 CURRENCY_LRD = getattr(_constants, 'CURRENCY_LRD', 'LRD')
@@ -367,7 +368,7 @@ def registry_takings_query(business_date, academic_year_id=None):
         StudentPayment.paid_on >= start,
         StudentPayment.paid_on <= end,
         _registry_desk_filter(),
-    )
+    ).options(joinedload(StudentPayment.student).joinedload(Student.user))
     if academic_year_id:
         query = query.filter(StudentPayment.academic_year_id == academic_year_id)
     return query.order_by(StudentPayment.paid_on.asc(), StudentPayment.id.asc())
