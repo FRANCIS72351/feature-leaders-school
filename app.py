@@ -3,7 +3,7 @@ from flask import Flask, render_template, redirect, url_for, flash, request, Res
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
 from flask_migrate import Migrate
 from flask_wtf.csrf import CSRFProtect
-from models import db, User, Student, Teacher, Class, Announcement, Grade, GradeRelease, StudentPeriodRelease, TranscriptRelease, AcademicYear, ClassSubjectTeacher, Room, Suspension, Discipline, StudentPayment, StudentRegistryDocument, StaffDocument, AuditLog, RegistryDailyHandover, default_static_photo_url, school_logo_static_url, liberia_seal_static_url, principal_signature_static_url, display_font_static_url, resolve_parent_guardian_name
+from models import db, User, Student, Teacher, Class, Announcement, Grade, GradeRelease, StudentPeriodRelease, TranscriptRelease, AcademicYear, ClassSubjectTeacher, Room, Suspension, Discipline, StudentPayment, StudentRegistryDocument, StaffDocument, AuditLog, RegistryDailyHandover, AssessmentDraft, StudentActivityAlert, default_static_photo_url, school_logo_static_url, liberia_seal_static_url, principal_signature_static_url, display_font_static_url, resolve_parent_guardian_name
 from itsdangerous import URLSafeTimedSerializer
 import pyotp
 from reportlab.pdfgen import canvas
@@ -92,6 +92,7 @@ from time import perf_counter
 import csv
 import glob
 import json
+import math
 import os
 import shutil
 import sys
@@ -124,6 +125,7 @@ from ocr_scanner import (
     ocr_libraries_available,
     parse_scan_keywords,
 )
+from activity_draft_service import MAX_PAPER_BYTES, suggest_draft, validate_paper
 from student_scanner import (
     build_parent_report_url,
     build_student_portal_qr_url,
@@ -697,6 +699,78 @@ def safe_send_upload_file(subdirectory, filename):
     if not file_path.startswith(base_dir) or not os.path.isfile(file_path):
         abort(404)
     return send_from_directory(base_dir, safe_name, as_attachment=True)
+
+
+def _activity_private_path(filename):
+    """Resolve a generated private activity filename, never a user-supplied path."""
+    if not filename or os.path.basename(filename) != filename or '/' in filename or '\\' in filename:
+        abort(404)
+    return os.path.join(current_app.instance_path, 'activity_work', filename)
+
+
+def _send_activity_submission_file(path):
+    if path.startswith('private:'):
+        full_path = _activity_private_path(path[len('private:'):])
+        if not os.path.isfile(full_path):
+            abort(404)
+        return send_file(full_path, as_attachment=True)
+    rel_path = path.replace('\\', '/').lstrip('/')
+    if rel_path.startswith('static/'):
+        rel_path = rel_path[len('static/'):]
+    if not rel_path.startswith('uploads/submissions/'):
+        abort(404)
+    return safe_send_upload_file('uploads/submissions', os.path.basename(rel_path))
+
+
+def _activity_submission_disk_path(path):
+    if path.startswith('private:'):
+        return _activity_private_path(path[len('private:'):])
+    rel_path = path.replace('\\', '/').lstrip('/')
+    if rel_path.startswith('static/'):
+        rel_path = rel_path[len('static/'):]
+    if not rel_path.startswith('uploads/submissions/'):
+        abort(404)
+    safe_name = os.path.basename(rel_path)
+    if not safe_name or safe_name in ('.', '..'):
+        abort(404)
+    return os.path.join(BASE_DIR, 'static', 'uploads', 'submissions', safe_name)
+
+
+def _remove_private_activity_file(path):
+    if not path or not path.startswith('private:'):
+        return
+    try:
+        os.remove(_activity_private_path(path[len('private:'):]))
+    except FileNotFoundError:
+        return
+    except OSError:
+        logger.exception('Could not remove replaced private activity file')
+
+
+def _queue_activity_alert(student, assessment, message):
+    """Keep an alert failure from discarding the student's work."""
+    try:
+        with db.session.begin_nested():
+            db.session.add(StudentActivityAlert(
+                student_id=student.id, assessment_id=assessment.id, message=message,
+            ))
+            db.session.flush()
+    except Exception:
+        logger.exception('Could not record activity alert for assessment %s', assessment.id)
+
+
+def _supersede_activity_drafts(assessment_id, student_id):
+    AssessmentDraft.query.filter_by(
+        assessment_id=assessment_id, student_id=student_id, status='draft',
+    ).update({'status': 'superseded'}, synchronize_session='fetch')
+
+
+def _activity_open_for_student(assessment, student):
+    active_year = get_active_academic_year()
+    return bool(
+        active_year and assessment.academic_year_id == active_year.id
+        and get_student_class_id(student, active_year.id) == assessment.klass_id
+    )
 
 
 def log_security_event(description):
@@ -6108,6 +6182,13 @@ def compile_student_dashboard_context(student, display_year, request_args=None, 
             .limit(6)
             .all()
         )
+    student_activity_alerts = (
+        StudentActivityAlert.query.filter_by(student_id=student.id)
+        .order_by(StudentActivityAlert.created_at.desc())
+        .limit(10)
+        .all()
+        if student else []
+    )
 
     official_documents = (
         student_official_documents_state(student, year_id)
@@ -6149,6 +6230,7 @@ def compile_student_dashboard_context(student, display_year, request_args=None, 
         'grading_periods': portal.get('grading_periods', GRADING_PERIODS),
         'current_active_period': portal.get('selected_period', 1),
         'class_notices': class_notices,
+        'student_activity_alerts': student_activity_alerts,
         'full_activity_record': build_full_activity_record(
             student,
             display_year,
@@ -9170,10 +9252,7 @@ def student_download_submission(assessment_id):
         flash('You have not uploaded a file for this activity yet.', 'warning')
         return redirect(url_for('student_dashboard'))
 
-    rel_path = submission.file_path.replace('\\', '/').lstrip('/')
-    if rel_path.startswith('static/'):
-        rel_path = rel_path[len('static/'):]
-    return safe_send_upload_file(os.path.dirname(rel_path), os.path.basename(rel_path))
+    return _send_activity_submission_file(submission.file_path)
 
 @app.route('/student/upload/<int:assessment_id>', methods=['POST'])
 @app.route('/student/upload/activity/<int:assessment_id>', methods=['POST'])
@@ -9198,21 +9277,37 @@ def student_upload(assessment_id):
         return redirect(url_for('student_dashboard'))
 
     assessment = Assessment.query.get_or_404(assessment_id)
-    if get_student_class_id(student) != assessment.klass_id:
+    if not _activity_open_for_student(assessment, student):
         flash('You are not authorized to submit for this class activity.', 'danger')
         return redirect(url_for('student_dashboard'))
-
-    upload_dir = os.path.join(BASE_DIR, 'static', 'uploads', 'submissions')
-    os.makedirs(upload_dir, exist_ok=True)
-
-    filename = f"sub_{assessment_id}_{student.id}_{secure_filename(file.filename)}"
-    file_path = os.path.join(upload_dir, filename)
-    file.save(file_path)
-
-    submission_db_path = os.path.join('uploads', 'submissions', filename).replace('\\', '/')
     submission = Submission.query.filter_by(assessment_id=assessment_id, student_id=student.id).first()
+    if submission and submission.is_graded:
+        flash('This work has already been graded. Ask your teacher about corrections.', 'warning')
+        return redirect(url_for('student_dashboard', tab='tasks'))
+    if assessment.submission_mode != 'file_upload' or not allowed_activity_file(file.filename):
+        flash('Choose a permitted file for a file-upload activity.', 'danger')
+        return redirect(url_for('student_dashboard', tab='tasks'))
+    data = file.stream.read(MAX_PAPER_BYTES + 1)
+    if not data or len(data) > MAX_PAPER_BYTES:
+        flash('Choose a non-empty file no larger than 10 MB.', 'danger')
+        return redirect(url_for('student_dashboard', tab='tasks'))
+    extension = os.path.splitext(secure_filename(file.filename))[1].lower()
+    filename = secrets.token_hex(24) + extension
+    file_path = _activity_private_path(filename)
+    os.makedirs(os.path.dirname(file_path), exist_ok=True)
+    try:
+        with open(file_path, 'xb') as handle:
+            handle.write(data)
+    except OSError:
+        logger.exception('Could not store activity submission for assessment %s', assessment_id)
+        flash('Could not save your file. Please try again.', 'danger')
+        return redirect(url_for('student_dashboard', tab='tasks'))
+    submission_db_path = 'private:' + filename
+    replaced_file_path = submission.file_path if submission else None
+    _supersede_activity_drafts(assessment_id, student.id)
     if submission:
         submission.file_path = submission_db_path
+        submission.text_response = None
         submission.submitted_at = datetime.now(timezone.utc)
     else:
         submission = Submission(
@@ -9222,7 +9317,21 @@ def student_upload(assessment_id):
         )
         db.session.add(submission)
 
-    db.session.commit()
+    _queue_activity_alert(student, assessment, f'Submission received: {assessment.title}')
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        try:
+            os.remove(file_path)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            logger.exception('Could not remove failed activity upload %s', filename)
+        logger.exception('Could not save submission for assessment %s', assessment_id)
+        flash('Could not save your work. Please try again.', 'danger')
+        return redirect(url_for('student_dashboard', tab='tasks'))
+    _remove_private_activity_file(replaced_file_path)
     flash('Activity uploaded successfully!', 'success')
     return redirect(url_for('student_dashboard', tab='tasks'))
 
@@ -9239,7 +9348,7 @@ def submit_activity(assessment_id):
         return redirect(url_for('login'))
 
     assessment = Assessment.query.get_or_404(assessment_id)
-    if get_student_class_id(student) != assessment.klass_id:
+    if not _activity_open_for_student(assessment, student):
         flash('You are not authorized to submit for this class activity.', 'danger')
         return redirect(url_for('student_dashboard'))
 
@@ -9253,8 +9362,17 @@ def submit_activity(assessment_id):
         return redirect(url_for('student_dashboard'))
 
     submission = Submission.query.filter_by(assessment_id=assessment_id, student_id=student.id).first()
+    if submission and submission.is_graded:
+        flash('This work has already been graded. Ask your teacher about corrections.', 'warning')
+        return redirect(url_for('student_dashboard', tab='tasks'))
+    if len(quiz_answers) > 50000:
+        flash('The response is too long. Limit it to 50,000 characters.', 'danger')
+        return redirect(url_for('student_dashboard', tab='tasks'))
+    _supersede_activity_drafts(assessment_id, student.id)
+    replaced_file_path = submission.file_path if submission else None
     if submission:
         submission.submission_text = quiz_answers
+        submission.file_path = None
         submission.submitted_at = datetime.now(timezone.utc)
     else:
         submission = Submission(
@@ -9264,7 +9382,15 @@ def submit_activity(assessment_id):
         )
         db.session.add(submission)
 
-    db.session.commit()
+    _queue_activity_alert(student, assessment, f'Submission received: {assessment.title}')
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logger.exception('Could not save text submission for assessment %s', assessment_id)
+        flash('Could not save your work. Please try again.', 'danger')
+        return redirect(url_for('student_dashboard', tab='tasks'))
+    _remove_private_activity_file(replaced_file_path)
     flash('Text submission received successfully!', 'success')
     return redirect(url_for('student_dashboard', tab='tasks'))
 
@@ -9293,6 +9419,13 @@ def activity_detail(assessment_id):
     )
     submissions = Submission.query.filter_by(assessment_id=assessment.id).all()
     submission_by_student = {sub.student_id: sub for sub in submissions}
+    drafts_by_student = {}
+    for draft in (
+        AssessmentDraft.query.filter_by(assessment_id=assessment.id)
+        .order_by(AssessmentDraft.id.desc())
+        .all()
+    ):
+        drafts_by_student.setdefault(draft.student_id, draft)
     pending_grades = sum(
         1 for sub in submissions if not sub.is_graded and (sub.file_path or sub.submission_text)
     )
@@ -9306,6 +9439,7 @@ def activity_detail(assessment_id):
         submissions=submissions,
         class_students=class_students,
         submission_by_student=submission_by_student,
+        drafts_by_student=drafts_by_student,
         pending_grades=pending_grades,
         current_user=current_user,
         active_year=active_year,
@@ -13483,7 +13617,7 @@ def _run_activity_ocr_scan(assessment, student, teacher_profile, file_stream):
 @app.route('/teacher/activity/<int:assessment_id>/scan/<int:student_id>', methods=['POST'])
 @login_required
 def scan_activity_submission(assessment_id, student_id):
-    """Scan a photographed assignment and suggest a score from OCR keywords."""
+    """Save a private scan and a review-only score suggestion."""
     if normalize_role(current_user) != 'teacher':
         return jsonify({'status': 'Error', 'message': 'Only teachers can use the AI scanner.'}), 403
 
@@ -13495,45 +13629,194 @@ def scan_activity_submission(assessment_id, student_id):
     student = Student.query.get_or_404(student_id)
     if not teacher_owns_assessment(teacher_profile, current_user, assessment):
         return jsonify({'status': 'Error', 'message': 'You are not authorized to scan this activity.'}), 403
+    if get_student_class_id(student, assessment.academic_year_id) != assessment.klass_id:
+        return jsonify({'status': 'Error', 'message': 'Student is not in this activity class.'}), 400
 
+    submission = Submission.query.filter_by(
+        assessment_id=assessment.id, student_id=student.id,
+    ).first()
+    if submission and submission.is_graded:
+        return jsonify({'status': 'Error', 'message': 'This submission has already been graded.'}), 409
+
+    paper_data = None
+    paper_type = None
+    paper_path = None
+    created_paper_path = None
     use_submission = request.form.get('use_submission') == '1'
     if use_submission:
-        submission = Submission.query.filter_by(
+        if not submission:
+            return jsonify({'status': 'Error', 'message': 'No student submission to review.'}), 400
+        if submission.file_path:
+            try:
+                if submission.file_path.startswith('private:'):
+                    paper_path = submission.file_path
+                else:
+                    paper_path = submission.file_path
+                disk_path = _activity_submission_disk_path(submission.file_path)
+                with open(disk_path, 'rb') as handle:
+                    paper_data = handle.read(MAX_PAPER_BYTES + 1)
+                if len(paper_data) > MAX_PAPER_BYTES:
+                    raise ValueError('Stored submission exceeds the 10 MB scan limit.')
+                paper_type = validate_paper(paper_data)
+            except FileNotFoundError:
+                return jsonify({'status': 'Error', 'message': 'Submission file not found on server.'}), 404
+            except ValueError as exc:
+                return jsonify({'status': 'Error', 'message': str(exc)}), 400
+        elif submission.submission_text:
+            pass
+        else:
+            return jsonify({'status': 'Error', 'message': 'No submission content is available to review.'}), 400
+    elif 'assignment' in request.files and request.files['assignment'].filename:
+        upload = request.files['assignment']
+        paper_data = upload.stream.read(MAX_PAPER_BYTES + 1)
+        try:
+            paper_type = validate_paper(paper_data)
+        except ValueError as exc:
+            return jsonify({'status': 'Error', 'message': str(exc)}), 400
+        filename = secrets.token_hex(24) + '.' + paper_type
+        disk_path = _activity_private_path(filename)
+        os.makedirs(os.path.dirname(disk_path), exist_ok=True)
+        try:
+            with open(disk_path, 'xb') as handle:
+                handle.write(paper_data)
+        except OSError:
+            logger.exception('Could not store scanned paper for assessment %s', assessment.id)
+            return jsonify({'status': 'Error', 'message': 'Could not store the scanned paper.'}), 500
+        created_paper_path = disk_path
+        paper_path = 'private:' + filename
+    elif not submission or not submission.submission_text:
+        return jsonify({'status': 'Error', 'message': 'Choose a student submission or upload a paper.'}), 400
+
+    result = suggest_draft(
+        text_response=(
+            submission.submission_text
+            if submission and not paper_data else None
+        ),
+        paper_data=paper_data,
+        paper_type=paper_type,
+        answer_key=assessment.scan_keywords,
+        max_score=assessment.max_score or 100.0,
+    )
+    try:
+        _supersede_activity_drafts(assessment.id, student.id)
+        draft = AssessmentDraft(
             assessment_id=assessment.id,
             student_id=student.id,
-        ).first()
-        if not submission or not submission.file_path:
-            return jsonify({'status': 'Error', 'message': 'No uploaded submission file to scan.'}), 400
-        path = resolve_static_upload_path(submission.file_path)
-        if not os.path.isfile(path):
-            return jsonify({'status': 'Error', 'message': 'Submission file not found on server.'}), 404
-        ext = os.path.splitext(path)[1].lower()
-        if ext not in {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.tif', '.tiff'}:
-            return jsonify({
-                'status': 'Error',
-                'message': 'Submission is not a scannable image. Photograph the paper or upload a JPG/PNG.',
-            }), 400
-        with open(path, 'rb') as handle:
-            payload, status_code = _run_activity_ocr_scan(
-                assessment, student, teacher_profile, handle
-            )
-        return jsonify(payload), status_code
+            submission_id=submission.id if submission else None,
+            created_by_id=current_user.id,
+            status='draft',
+            draft_score=result['suggested_score'],
+            ai_confidence=result['ai_confidence'],
+            integrity_flags=json.dumps(result['integrity_flags']),
+            extracted_text=result['detected_text'][:50000],
+            paper_path=paper_path,
+        )
+        db.session.add(draft)
+        _queue_activity_alert(
+            student, assessment, f'Your work for {assessment.title} is being reviewed by your teacher.'
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        if created_paper_path:
+            try:
+                os.remove(created_paper_path)
+            except OSError:
+                logger.exception('Could not remove unreferenced scanned paper %s', created_paper_path)
+        logger.exception('Could not save assessment draft for %s/%s', assessment.id, student.id)
+        return jsonify({'status': 'Error', 'message': 'Could not save the draft. Please try again.'}), 500
 
-    if 'assignment' not in request.files:
-        return jsonify({'status': 'Error', 'message': 'Upload a photo of the student work to scan.'}), 400
+    return jsonify({
+        'status': 'Success',
+        'message': 'Saved as a teacher-review draft; no grade has been recorded.',
+        'draft_id': draft.id,
+        'suggested_score': result['suggested_score'],
+        'max_score': result['max_score'],
+        'detected_text': result['detected_text'],
+        'integrity_flags': result['integrity_flags'],
+        'hint': 'Review the paper and extracted text before entering or approving a score.',
+    })
 
-    file = request.files['assignment']
-    if not file or not file.filename:
-        return jsonify({'status': 'Error', 'message': 'Choose an image file to scan.'}), 400
 
-    ext = os.path.splitext(file.filename)[1].lower()
-    if ext not in {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.tif', '.tiff'}:
-        return jsonify({'status': 'Error', 'message': 'Use a photo (JPG, PNG, etc.) for AI scanning.'}), 400
+@app.route('/teacher/activity-draft/<int:draft_id>/approve', methods=['POST'])
+@login_required
+def review_activity_draft(draft_id):
+    """A teacher approves a score explicitly; OCR alone never writes a grade."""
+    if normalize_role(current_user) != 'teacher':
+        abort(403)
+    teacher_profile = Teacher.query.filter_by(user_id=current_user.id).first()
+    if not teacher_profile:
+        abort(403)
+    draft = AssessmentDraft.query.get_or_404(draft_id)
+    assessment = draft.assessment
+    student = draft.student
+    if not assessment or not student or not teacher_owns_assessment(
+        teacher_profile, current_user, assessment
+    ):
+        abort(403)
+    if draft.status != 'draft':
+        flash('This draft has already been reviewed or replaced.', 'warning')
+        return redirect(url_for('activity_detail', assessment_id=assessment.id))
+    submission = Submission.query.filter_by(
+        assessment_id=assessment.id, student_id=student.id,
+    ).first()
+    if draft.submission_id and (
+        not submission or submission.id != draft.submission_id or submission.is_graded
+    ):
+        flash('The student submission has changed or was already graded. Scan the current work again.', 'warning')
+        return redirect(url_for('activity_detail', assessment_id=assessment.id))
+    if submission and submission.is_graded:
+        flash('This activity already has a recorded grade. Review the existing score instead.', 'warning')
+        return redirect(url_for('activity_detail', assessment_id=assessment.id))
+    try:
+        score = float(request.form.get('score', ''))
+    except (TypeError, ValueError):
+        flash('Enter a valid score before approving this draft.', 'danger')
+        return redirect(url_for('activity_detail', assessment_id=assessment.id))
+    max_score = float(assessment.max_score or 100.0)
+    if not math.isfinite(score) or score < 0 or score > max_score:
+        flash(f'Score must be between 0 and {max_score:g}.', 'danger')
+        return redirect(url_for('activity_detail', assessment_id=assessment.id))
 
-    payload, status_code = _run_activity_ocr_scan(
-        assessment, student, teacher_profile, file.stream
-    )
-    return jsonify(payload), status_code
+    feedback = request.form.get('feedback', '').strip() or None
+    try:
+        _apply_activity_score(
+            teacher_profile, assessment, student, score, feedback=feedback,
+            visibility='draft', class_name=assessment.klass.name if assessment.klass else None,
+        )
+        draft.draft_score = score
+        draft.status = 'approved'
+        draft.reviewed_by_id = current_user.id
+        draft.approved_at = datetime.now(timezone.utc)
+        _queue_activity_alert(
+            student, assessment,
+            f'Your teacher reviewed your work for {assessment.title}. Check My Tasks for its status.',
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logger.exception('Could not approve activity draft %s', draft_id)
+        flash('Could not record this score. Please try again.', 'danger')
+        return redirect(url_for('activity_detail', assessment_id=assessment.id))
+    flash('Teacher-reviewed score saved to the period gradebook. Official grade release remains unchanged.', 'success')
+    return redirect(url_for('activity_detail', assessment_id=assessment.id))
+
+
+@app.route('/teacher/activity-draft/<int:draft_id>/paper')
+@login_required
+def download_activity_draft_paper(draft_id):
+    if normalize_role(current_user) != 'teacher':
+        abort(403)
+    teacher_profile = Teacher.query.filter_by(user_id=current_user.id).first()
+    draft = AssessmentDraft.query.get_or_404(draft_id)
+    assessment = draft.assessment
+    if not teacher_profile or not assessment or not teacher_owns_assessment(
+        teacher_profile, current_user, assessment
+    ):
+        abort(403)
+    if not draft.paper_path:
+        abort(404)
+    return _send_activity_submission_file(draft.paper_path)
 
 
 @app.route('/teacher/activity/<int:assessment_id>/scan-keywords', methods=['POST'])

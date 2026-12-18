@@ -2,6 +2,23 @@
 {% block title %}Grade: {{ activity.title }}{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/grading_hub.css') }}?v=20261120">
+<style>
+    .activity-review-section { min-width: 0; }
+    .activity-review-heading, .activity-review-card-header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem; align-items: flex-start; }
+    .activity-review-eyebrow { color: #536578; font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-bottom: .35rem; }
+    .activity-review-list { display: grid; gap: 1rem; margin-top: 1rem; }
+    .activity-review-card { background: #fff; border: 1px solid #dee2e6; border-radius: .75rem; padding: 1rem; min-width: 0; overflow-wrap: anywhere; }
+    .activity-review-badge { border-radius: 999px; padding: .3rem .65rem; background: #fff3cd; color: #664d03; font-size: .75rem; font-weight: 700; }
+    .activity-review-badge.approved { background: #d1e7dd; color: #0f5132; }
+    .activity-review-badge.suggestion { background: #cfe2ff; color: #084298; }
+    .activity-review-details, .activity-scan-controls, .activity-approval-form { margin-top: 1rem; }
+    .activity-review-extract pre, #scanResultText { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20rem; overflow-y: auto; }
+    .activity-approval-form { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr) auto; gap: .75rem; align-items: end; padding: 1rem; background: #f8f9fa; border-radius: .5rem; }
+    .activity-approval-form p { grid-column: 1 / -1; }
+    .activity-scan-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .activity-scan-actions input { flex: 1 1 15rem; min-width: 0; }
+    @media (max-width: 767.98px) { .activity-approval-form { grid-template-columns: minmax(0, 1fr); } }
+</style>
 <div class="container my-4 activity-grade-page">
 
     <div class="activity-grade-header">
@@ -79,6 +96,7 @@
         </div>
     </div>
 
+    {% if (current_user.role or '')|lower == 'teacher' %}
     {% if ocr_available %}
     <div class="ai-scanner-panel mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
@@ -118,7 +136,7 @@
     {% elif ocr_libraries_installed %}
     <div class="alert alert-warning border-0 shadow-sm mb-4">
         <i class="bi bi-exclamation-triangle me-2"></i>
-        <strong>AI Scanner needs Tesseract OCR.</strong>
+        <strong>Automatic text recognition is unavailable.</strong> You can still save a review draft and enter a score manually. PDF text recognition may also be unsupported.
         {% if ocr_setup_status and ocr_setup_status.install_steps %}
         <ul class="small mb-0 mt-2 ps-3">
             {% for step in ocr_setup_status.install_steps %}
@@ -132,11 +150,98 @@
     {% else %}
     <div class="alert alert-secondary border-0 shadow-sm mb-4">
         <i class="bi bi-info-circle me-2"></i>
-        <strong>Enable the AI scanner:</strong>
+        <strong>Automatic text recognition is unavailable.</strong> You can still save a review draft and enter a score manually. PDF text recognition may also be unsupported. To enable the scanner:
         <code>pip install pytesseract Pillow</code> plus install
         <a href="https://github.com/UB-Mannheim/tesseract/wiki" target="_blank" rel="noopener">Tesseract OCR</a>
         on the server, then restart.
     </div>
+    {% endif %}
+        <section class="activity-review-section mb-4" aria-labelledby="review-heading">
+            <div class="activity-review-heading">
+                <div>
+                    <p class="activity-review-eyebrow">Teacher workspace · Private</p>
+                    <h2 id="review-heading" class="h4 mb-1">Review drafts</h2>
+                    <p class="mb-0">Suggestions are not grades. Review the work and make the final decision.</p>
+                </div>
+                <span class="activity-review-badge needs-review">Human review required</span>
+            </div>
+            <div class="activity-review-list">
+                {% for student in class_students %}
+                {% set submission = submission_by_student.get(student.id) %}
+                {% set draft = (drafts_by_student|default({})).get(student.id) %}
+                <article class="activity-review-card" data-scan-url="{{ url_for('scan_activity_submission', assessment_id=activity.id, student_id=student.id) }}">
+                    <div class="activity-review-card-header">
+                        <div>
+                            <h3 class="h6 mb-1">{{ student.full_name }}</h3>
+                            <span class="small text-muted">{{ student.student_id }}</span>
+                        </div>
+                        {% if draft and draft.status == 'approved' %}
+                        <span class="activity-review-badge approved">Teacher approved</span>
+                        {% elif draft and draft.status == 'draft' %}
+                        <span class="activity-review-badge suggestion">Draft suggestion</span>
+                        {% else %}
+                        <span class="activity-review-badge needs-review">Needs review</span>
+                        {% endif %}
+                    </div>
+                    {% if draft %}
+                    <div class="activity-review-details">
+                        {% if draft.status == 'approved' %}
+                        <p><strong>Teacher-approved score:</strong> {{ draft.draft_score if draft.draft_score is not none else 'Not available' }} / {{ activity.max_score or 100 }}
+                            {% if draft.approved_at %}<span class="text-muted"> · {{ draft.approved_at.strftime('%b %d, %Y %H:%M') }}</span>{% endif %}</p>
+                        {% else %}
+                        <p><strong>Draft suggestion:</strong> {% if draft.draft_score is not none %}{{ draft.draft_score }} / {{ activity.max_score or 100 }}{% else %}Manual review required{% endif %}
+                            {% if draft.ai_confidence is not none %}<span class="text-muted"> · Confidence: {{ draft.ai_confidence }}</span>{% endif %}</p>
+                        {% endif %}
+                        {% if draft.flags %}
+                        <div class="activity-review-indicators"><strong>Review indicators</strong>
+                            <ul>{% for flag in draft.flags %}<li>{{ flag }}</li>{% endfor %}</ul>
+                        </div>
+                        {% endif %}
+                        {% if draft.extracted_text %}
+                        <details class="activity-review-extract">
+                            <summary>View extracted text</summary>
+                            <pre>{{ draft.extracted_text }}</pre>
+                        </details>
+                        {% endif %}
+                        {% if draft.paper_path %}
+                        <a href="{{ url_for('download_activity_draft_paper', draft_id=draft.id) }}" class="btn btn-outline-secondary btn-sm">Download saved paper</a>
+                        {% endif %}
+                    </div>
+                    {% if draft.status == 'draft' %}
+                    <form method="POST" action="{{ url_for('review_activity_draft', draft_id=draft.id) }}" class="activity-approval-form">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div>
+                            <label for="review-score-{{ draft.id }}" class="form-label">Score to approve</label>
+                            <input id="review-score-{{ draft.id }}" name="score" type="number" class="form-control" min="0" max="{{ activity.max_score or 100 }}" step="any" value="{{ draft.draft_score if draft.draft_score is not none else '' }}" required>
+                        </div>
+                        <div>
+                            <label for="review-feedback-{{ draft.id }}" class="form-label">Feedback <span class="text-muted">(optional)</span></label>
+                            <input id="review-feedback-{{ draft.id }}" name="feedback" type="text" class="form-control" value="{{ submission.teacher_feedback if submission and submission.teacher_feedback else '' }}">
+                        </div>
+                        <button type="submit" class="btn btn-primary">Approve score</button>
+                        <p class="small text-muted mb-0">Approval records the score; existing release rules still apply.</p>
+                    </form>
+                    {% endif %}
+                    {% else %}
+                    <p class="small text-muted">No review draft yet. Choose a paper or use the student's submitted work.</p>
+                    {% endif %}
+                    {% if not submission or not submission.is_graded %}
+                    <div class="activity-scan-controls">
+                        <label class="form-label" for="scan-file-{{ student.id }}">Paper for {{ student.full_name }} <span class="text-muted">(JPG, PNG or PDF)</span></label>
+                        <div class="activity-scan-actions">
+                            <input type="file" id="scan-file-{{ student.id }}" class="form-control scan-file-input" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf">
+                            <button type="button" class="btn btn-outline-primary scan-file-btn">Save paper draft</button>
+                            {% if submission and (submission.file_path or submission.submission_text) %}
+                            <button type="button" class="btn btn-outline-secondary scan-submission-btn">Use submitted work</button>
+                            {% endif %}
+                        </div>
+                        <p class="scan-status small mb-0" role="status" aria-live="polite"></p>
+                    </div>
+                    {% endif %}
+                </article>
+                {% endfor %}
+            </div>
+        </section>
     {% endif %}
 
     {% if class_students %}
@@ -145,7 +250,7 @@
 
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <p class="text-muted small mb-0">
-                Enter scores (0–{{ activity.max_score or 100 }}). Use <strong>Scan</strong> for photos. Review every suggestion before saving.
+                Enter scores (0–{{ activity.max_score or 100 }}). Review scan drafts separately before approving.
             </p>
             <div class="d-flex flex-wrap gap-2">
                 <button type="submit" name="publish_action" value="draft" class="btn btn-outline-secondary btn-sm">
@@ -167,7 +272,6 @@
                                 <th>Submission</th>
                                 <th>Status</th>
                                 <th>Current</th>
-                                {% if ocr_available %}<th>AI Scan</th>{% endif %}
                                 <th class="pe-2">Score</th>
                                 <th>Feedback</th>
                             </tr>
@@ -205,24 +309,6 @@
                                 <td class="font-monospace small">
                                     {% if submission and submission.is_graded %}{{ submission.score }}/{{ activity.max_score or 100 }}{% else %}—{% endif %}
                                 </td>
-                                {% if ocr_available %}
-                                <td>
-                                    <div class="d-flex flex-wrap gap-1">
-                                        <label class="btn btn-sm btn-outline-primary scan-upload-btn mb-0">
-                                            <i class="bi bi-camera me-1"></i>Photo
-                                            <input type="file" class="d-none scan-file-input" accept="image/*"
-                                                   data-student-id="{{ student.id }}">
-                                        </label>
-                                        {% if submission and submission.file_path %}
-                                        <button type="button" class="btn btn-sm btn-outline-secondary scan-submission-btn"
-                                                data-student-id="{{ student.id }}">
-                                            <i class="bi bi-file-earmark-image me-1"></i>Upload
-                                        </button>
-                                        {% endif %}
-                                    </div>
-                                    <div class="scan-status small text-muted mt-1" id="scan-status-{{ student.id }}"></div>
-                                </td>
-                                {% endif %}
                                 <td class="pe-2">
                                     <input type="number" name="score_{{ student.id }}" id="score-input-{{ student.id }}"
                                            step="0.1" min="0" max="{{ activity.max_score or 100 }}"
@@ -267,20 +353,6 @@
                     <i class="bi bi-download me-1"></i>Download work
                 </a>
                 {% endif %}
-                {% if ocr_available %}
-                <div class="d-flex flex-wrap gap-2 mb-2">
-                    <label class="btn btn-sm btn-outline-primary scan-upload-btn mb-0">
-                        <i class="bi bi-camera me-1"></i>Scan photo
-                        <input type="file" class="d-none scan-file-input" accept="image/*" data-student-id="{{ student.id }}">
-                    </label>
-                    {% if submission and submission.file_path %}
-                    <button type="button" class="btn btn-sm btn-outline-secondary scan-submission-btn" data-student-id="{{ student.id }}">
-                        Scan upload
-                    </button>
-                    {% endif %}
-                </div>
-                <div class="scan-status small text-muted mb-2" id="scan-status-mobile-{{ student.id }}"></div>
-                {% endif %}
                 <div class="grade-input-group">
                     <input type="number" name="score_{{ student.id }}" id="score-input-mobile-{{ student.id }}"
                            step="0.1" min="0" max="{{ activity.max_score or 100 }}"
@@ -311,7 +383,7 @@
     {% endif %}
 </div>
 
-{% if ocr_available and class_students %}
+{% if (current_user.role or '')|lower == 'teacher' and class_students %}
 <div class="modal fade" id="scanResultModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content">
@@ -326,8 +398,8 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-                <button type="button" class="btn btn-primary" id="applyScanScoreBtn">
-                    <i class="bi bi-check2 me-1"></i>Apply suggested score
+                <button type="button" class="btn btn-primary" id="reviewSavedDraftBtn">
+                    Review saved draft
                 </button>
             </div>
         </div>
@@ -336,110 +408,87 @@
 
 <script>
 (function() {
-    const assessmentId = {{ activity.id }};
     const csrfToken = {{ csrf_token()|tojson }};
-    const scanUrl = function(studentId) {
-        return '/teacher/activity/' + assessmentId + '/scan/' + studentId;
-    };
-    let pendingScan = { studentId: null, suggestedScore: null };
-
-    function statusEl(studentId) {
-        return document.getElementById('scan-status-' + studentId)
-            || document.getElementById('scan-status-mobile-' + studentId);
-    }
-
-    function scoreInput(studentId) {
-        return document.getElementById('score-input-' + studentId)
-            || document.getElementById('score-input-mobile-' + studentId);
-    }
-
-    function feedbackInput(studentId) {
-        return document.getElementById('feedback-input-' + studentId);
-    }
-
-    function showScanModal(data, studentId) {
-        pendingScan.studentId = studentId;
-        pendingScan.suggestedScore = data.suggested_score;
-
+    function showScanModal(data) {
         const summary = document.getElementById('scanResultSummary');
-        let html = '';
+        summary.replaceChildren();
+        const score = document.createElement('p');
+        score.className = 'alert alert-info py-2 mb-2';
         if (data.suggested_score !== null && data.suggested_score !== undefined) {
-            html += '<div class="alert alert-success py-2 mb-2">Suggested score: <strong>'
-                + data.suggested_score + ' / ' + data.max_score + '</strong></div>';
-            if (data.keywords_matched && data.keywords_matched.length) {
-                html += '<div class="small mb-1"><strong>Matched:</strong> ' + data.keywords_matched.join(', ') + '</div>';
-            }
-            if (data.keywords_missed && data.keywords_missed.length) {
-                html += '<div class="small text-muted"><strong>Missing:</strong> ' + data.keywords_missed.join(', ') + '</div>';
-            }
+            score.textContent = 'Draft suggestion: ' + data.suggested_score + ' / ' + data.max_score + '. No grade has been recorded.';
         } else {
-            html += '<div class="alert alert-info py-2 mb-0">'
-                + (data.hint || 'Add answer keywords above to get an automatic score suggestion.') + '</div>';
+            score.textContent = data.hint || 'Manual review is required. No grade has been recorded.';
         }
-        summary.innerHTML = html;
-        document.getElementById('scanResultText').textContent = data.detected_text || data.detected_text_snippet || '';
+        summary.appendChild(score);
+        if (Array.isArray(data.integrity_flags) && data.integrity_flags.length) {
+            const heading = document.createElement('strong');
+            heading.textContent = 'Review indicators';
+            summary.appendChild(heading);
+            const list = document.createElement('ul');
+            data.integrity_flags.forEach(function(flag) {
+                const item = document.createElement('li');
+                item.textContent = flag;
+                list.appendChild(item);
+            });
+            summary.appendChild(list);
+        }
+        document.getElementById('scanResultText').textContent = data.detected_text || '';
 
         const modalEl = document.getElementById('scanResultModal');
         if (window.bootstrap && bootstrap.Modal) {
+            modalEl.addEventListener('hidden.bs.modal', function() { window.location.reload(); }, { once: true });
             bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        } else {
+            window.location.reload();
         }
     }
 
-    async function runScan(studentId, formData) {
-        const el = statusEl(studentId);
-        if (el) el.textContent = 'Scanning…';
+    async function runScan(card, formData) {
+        const status = card.querySelector('.scan-status');
+        const buttons = card.querySelectorAll('.scan-file-btn, .scan-submission-btn');
+        status.textContent = 'Saving review draft…';
+        buttons.forEach(function(button) { button.disabled = true; });
         formData.append('csrf_token', csrfToken);
 
         try {
-            const response = await fetch(scanUrl(studentId), {
+            const response = await fetch(card.dataset.scanUrl, {
                 method: 'POST',
                 body: formData,
             });
             const data = await response.json();
-            if (data.status !== 'Success') {
-                if (el) el.textContent = data.message || 'Scan failed';
-                alert(data.message || 'Scan failed');
+            if (!response.ok || data.status !== 'Success') {
+                status.textContent = data.message || 'Scan failed.';
                 return;
             }
-            if (el) el.textContent = 'Scan complete';
-            showScanModal(data, studentId);
+            status.textContent = 'Draft saved. No grade has been recorded.';
+            showScanModal(data);
         } catch (err) {
-            if (el) el.textContent = 'Scan error';
-            alert('Scan request failed. Check your connection.');
+            status.textContent = 'Scan request failed. Check your connection and refresh before retrying.';
+        } finally {
+            buttons.forEach(function(button) { button.disabled = false; });
         }
     }
 
-    document.querySelectorAll('.scan-file-input').forEach(function(input) {
-        input.addEventListener('change', function() {
-            if (!input.files || !input.files.length) return;
-            const studentId = input.dataset.studentId;
+    document.querySelectorAll('.activity-review-card').forEach(function(card) {
+        const fileButton = card.querySelector('.scan-file-btn');
+        if (fileButton) fileButton.addEventListener('click', function() {
+            const input = card.querySelector('.scan-file-input');
+            if (!input.files || !input.files.length) {
+                card.querySelector('.scan-status').textContent = 'Choose a paper first.';
+                return;
+            }
             const formData = new FormData();
             formData.append('assignment', input.files[0]);
-            runScan(studentId, formData);
-            input.value = '';
+            runScan(card, formData);
         });
-    });
-
-    document.querySelectorAll('.scan-submission-btn').forEach(function(btn) {
-        btn.addEventListener('click', function() {
-            const studentId = btn.dataset.studentId;
+        const submissionButton = card.querySelector('.scan-submission-btn');
+        if (submissionButton) submissionButton.addEventListener('click', function() {
             const formData = new FormData();
             formData.append('use_submission', '1');
-            runScan(studentId, formData);
+            runScan(card, formData);
         });
     });
-
-    document.getElementById('applyScanScoreBtn').addEventListener('click', function() {
-        if (pendingScan.studentId == null || pendingScan.suggestedScore == null) {
-            bootstrap.Modal.getInstance(document.getElementById('scanResultModal')).hide();
-            return;
-        }
-        const input = scoreInput(pendingScan.studentId);
-        if (input) input.value = pendingScan.suggestedScore;
-        const fb = feedbackInput(pendingScan.studentId);
-        if (fb && !fb.value) {
-            fb.value = 'AI scan suggestion — please review';
-        }
+    document.getElementById('reviewSavedDraftBtn').addEventListener('click', function() {
         bootstrap.Modal.getInstance(document.getElementById('scanResultModal')).hide();
     });
 })();

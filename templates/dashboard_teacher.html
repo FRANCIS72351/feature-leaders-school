@@ -549,6 +549,81 @@
     font-size: 0.88rem;
     margin: 0;
   }
+  .teacher-dashboard-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    margin: 0 0 1rem;
+  }
+  .teacher-dashboard-nav a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    border: 1px solid var(--slate-border);
+    border-radius: 999px;
+    padding: 0.55rem 0.9rem;
+    background: #fff;
+    color: #0B192C;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .teacher-dashboard-nav a:hover,
+  .teacher-dashboard-nav a[aria-current="page"] {
+    border-color: #167985;
+    background: #e8f4f5;
+    color: #105b63;
+  }
+  .teacher-activities-panel {
+    margin: 0 0 1.25rem;
+    padding: clamp(1rem, 2.5vw, 1.5rem);
+    border: 1px solid var(--slate-border);
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
+    scroll-margin-top: 88px;
+  }
+  .teacher-activity-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    gap: 1rem;
+  }
+  .teacher-activity-card {
+    min-width: 0;
+    padding: 1rem;
+    border: 1px solid var(--slate-border);
+    border-radius: 10px;
+    background: #f8fafc;
+    overflow-wrap: anywhere;
+  }
+  .teacher-activity-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem;
+  }
+  .teacher-activity-form .form-wide {
+    grid-column: 1 / -1;
+  }
+  .teacher-activity-form label {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #334155;
+  }
+  .teacher-activity-form .form-control,
+  .teacher-activity-form .form-select {
+    min-width: 0;
+  }
+  @media (max-width: 575.98px) {
+    .teacher-activity-form {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .teacher-activity-form .form-wide {
+      grid-column: auto;
+    }
+    .teacher-dashboard-nav a {
+      flex: 1 1 auto;
+      justify-content: center;
+    }
+  }
 </style>
 {% include 'partials/roster_status_styles.html' %}
 
@@ -653,6 +728,22 @@
     </div>
   </div>
 
+  <nav class="teacher-dashboard-nav" aria-label="Teacher dashboard sections">
+    <a href="{{ url_for('teacher_dashboard', tab='classes', academic_year_id=display_year.id if display_year else none) }}"
+       {% if active_tab == 'classes' %}aria-current="page"{% endif %}>
+      <i class="fas fa-folder-open" aria-hidden="true"></i>Classes
+    </a>
+    <a href="{{ url_for('teacher_dashboard', tab='grades', academic_year_id=display_year.id if display_year else none) }}"
+       {% if active_tab == 'grades' %}aria-current="page"{% endif %}>
+      <i class="fas fa-table" aria-hidden="true"></i>Gradebook
+    </a>
+    <a href="{{ url_for('teacher_dashboard', tab='activities', activity_class_id=activity_class_id, academic_year_id=display_year.id if display_year else none) }}"
+       {% if active_tab == 'activities' %}aria-current="page"{% endif %}>
+      <i class="fas fa-tasks" aria-hidden="true"></i>Activities &amp; submissions
+      {% if pending_grading_count %}<span class="badge rounded-pill bg-danger">{{ pending_grading_count }}</span>{% endif %}
+    </a>
+  </nav>
+
   {% if sponsored_cards %}
   <div class="row g-3 mb-3">
     <div class="col-12">
@@ -731,6 +822,7 @@
               {% endif %}
               <div class="d-flex flex-wrap gap-2">
                 <a class="teacher-quick-link" href="{{ url_for('teacher_dashboard', grade_class_id=card.id) }}#grade-sheet">Grades</a>
+                <a class="teacher-quick-link" href="{{ url_for('teacher_dashboard', tab='activities', activity_class_id=card.id, academic_year_id=display_year.id if display_year else none) }}">Activities</a>
                 <a class="teacher-quick-link" href="{{ url_for('teacher_class_attendance', class_id=card.id) }}">Attendance</a>
                 <a class="teacher-quick-link dashboard-folder-link" href="{{ url_for('teacher_class_folder', class_id=card.id) }}">{{ folder_icon(size='compact') }}Roster</a>
                 {% if card.is_sponsor or 'Class Sponsor' in card.role_labels %}
@@ -749,6 +841,213 @@
   </div>
 </div>
 
+{% if active_tab == 'activities' %}
+<section class="teacher-activities-panel" id="teacher-activities" aria-labelledby="teacher-activities-heading">
+  <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-start gap-3 mb-4">
+    <div>
+      <p class="small text-uppercase fw-bold mb-1" style="color:#167985;letter-spacing:.06em;">Teacher workspace</p>
+      <h2 class="h4 mb-1" id="teacher-activities-heading">Activities &amp; submissions</h2>
+      <p class="text-muted mb-0">Create student work, check submissions, and open the review screen to scan papers and approve draft scores.</p>
+    </div>
+    <span class="badge rounded-pill text-bg-light border px-3 py-2">
+      {% if display_year %}{{ display_year.name }}{% else %}Academic year unavailable{% endif %}
+    </span>
+  </div>
+
+  {% if activity_grading_inbox %}
+  <section class="mb-4" aria-labelledby="activity-inbox-heading">
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-2">
+      <div>
+        <h3 class="h6 fw-bold mb-1" id="activity-inbox-heading">Submissions needing review</h3>
+        <p class="small text-muted mb-0">Open an activity to review student work, scan papers, and approve scores.</p>
+      </div>
+      <span class="badge text-bg-danger">{{ pending_grading_count }} awaiting review</span>
+    </div>
+    <div class="teacher-activity-grid">
+      {% for item in activity_grading_inbox %}
+      <article class="teacher-activity-card">
+        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+          <h4 class="h6 fw-bold mb-0">{{ item.activity.title }}</h4>
+          <span class="badge text-bg-warning">{{ item.stats.pending_grade_count }} pending</span>
+        </div>
+        <p class="small text-muted mb-3">
+          {{ item.class_name }} · {{ item.activity.subject_name or 'Subject' }}
+          · {{ (item.activity.marking_period or 1) | marking_period_label }}
+        </p>
+        <a class="btn btn-primary btn-sm" href="{{ url_for('activity_detail', assessment_id=item.activity.id) }}">
+          <i class="fas fa-search me-1" aria-hidden="true"></i>Review submissions &amp; scan
+        </a>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% else %}
+  <div class="alert alert-light border mb-4" role="status">
+    <strong>No submissions are waiting for review.</strong>
+    <span class="d-block small text-muted mt-1">New student work will appear here after it is submitted.</span>
+  </div>
+  {% endif %}
+
+  {% if class_cards %}
+  <form method="GET" action="{{ url_for('teacher_dashboard') }}" class="row g-2 align-items-end mb-4">
+    <input type="hidden" name="tab" value="activities">
+    {% if display_year %}<input type="hidden" name="academic_year_id" value="{{ display_year.id }}">{% endif %}
+    <div class="col-12 col-md-8">
+      <label for="activity_class_id" class="form-label fw-bold">Choose a class</label>
+      <select class="form-select" name="activity_class_id" id="activity_class_id" onchange="this.form.submit()">
+        <option value="">Select a class to manage its activities</option>
+        {% for card in class_cards %}
+        <option value="{{ card.id }}" {% if activity_class_id == card.id %}selected{% endif %}>
+          {{ card.name }}{% if card.grade_level %} · Grade {{ card.grade_level }}{% endif %}
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-4">
+      <button class="btn btn-outline-secondary w-100" type="submit">Show class activities</button>
+    </div>
+  </form>
+
+  {% if selected_activity_class %}
+  <div class="row g-4">
+    <div class="col-12 col-xl-5">
+      <div class="teacher-activity-card h-100">
+        <h3 class="h6 fw-bold mb-1">Create an activity</h3>
+        <p class="small text-muted mb-3">For {{ selected_activity_class.name }}. Assign instructions, a due date, and optional material.</p>
+        {% if viewing_archived %}
+        <div class="alert alert-warning mb-0" role="status">This is an archived academic year. Switch to the active year before assigning new activities.</div>
+        {% elif not activity_subjects %}
+        <div class="alert alert-warning mb-0" role="status">No subject is assigned to this class yet. Ask the principal to set up class subjects.</div>
+        {% else %}
+        <form method="POST" action="{{ url_for('assign_activity') }}" enctype="multipart/form-data" class="teacher-activity-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="klass_id" value="{{ selected_activity_class.id }}">
+          <div class="form-wide">
+            <label for="new-activity-title" class="form-label">Activity title</label>
+            <input id="new-activity-title" class="form-control" type="text" name="title" maxlength="200" placeholder="e.g. Fractions practice" required>
+          </div>
+          <div>
+            <label for="new-activity-subject" class="form-label">Subject</label>
+            <select id="new-activity-subject" class="form-select" name="subject_name" required>
+              {% for subject in activity_subjects %}
+              <option value="{{ subject }}">{{ subject }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label for="new-activity-period" class="form-label">Marking period</label>
+            <select id="new-activity-period" class="form-select" name="marking_period">
+              {% for period_number, period_name in grading_periods %}
+              <option value="{{ period_number }}" {% if period_number == grade_period %}selected{% endif %}>{{ period_name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label for="new-activity-type" class="form-label">Activity type</label>
+            <select id="new-activity-type" class="form-select" name="evaluation_type">
+              {% for activity_type in moe_activity_types %}
+              <option value="{{ activity_type }}">{{ activity_type }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label for="new-activity-mode" class="form-label">Student response</label>
+            <select id="new-activity-mode" class="form-select" name="submission_mode">
+              <option value="file_upload">Upload a file</option>
+              <option value="text_entry">Type a response</option>
+              <option value="in_class">In-class activity</option>
+            </select>
+          </div>
+          <div class="form-wide">
+            <label for="new-activity-description" class="form-label">Instructions</label>
+            <textarea id="new-activity-description" class="form-control" name="description" rows="3" maxlength="5000" placeholder="Explain what students should complete and submit."></textarea>
+          </div>
+          <div>
+            <label for="new-activity-due" class="form-label">Due date <span class="fw-normal text-muted">(optional)</span></label>
+            <input id="new-activity-due" class="form-control" type="date" name="due_date">
+          </div>
+          <div>
+            <label for="new-activity-file" class="form-label">Worksheet/material <span class="fw-normal text-muted">(optional)</span></label>
+            <input id="new-activity-file" class="form-control" type="file" name="task_file" accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.gif,.webp,.txt,.xls,.xlsx">
+          </div>
+          <div class="form-wide">
+            <label for="new-activity-keywords" class="form-label">Scan answer keywords <span class="fw-normal text-muted">(optional)</span></label>
+            <input id="new-activity-keywords" class="form-control" type="text" name="scan_keywords" placeholder="Separate expected terms with commas">
+            <div class="form-text">Used only to suggest a draft score. Review every scanned paper before approving a score.</div>
+          </div>
+          <div class="form-wide form-check">
+            <input class="form-check-input" type="checkbox" name="notify_students" value="1" id="new-activity-notify">
+            <label class="form-check-label" for="new-activity-notify">Notify students and families when assigned</label>
+          </div>
+          <div class="form-wide">
+            <button type="submit" class="btn btn-primary w-100">
+              <i class="fas fa-paper-plane me-1" aria-hidden="true"></i>Assign activity
+            </button>
+          </div>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-12 col-xl-7">
+      <div class="teacher-activity-card h-100">
+        <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+          <div>
+            <h3 class="h6 fw-bold mb-1">{{ selected_activity_class.name }} activities</h3>
+            <p class="small text-muted mb-0">Open an activity to see submissions and the paper scan/review controls.</p>
+          </div>
+          <span class="badge text-bg-light border">{{ class_activity_items|length }} total</span>
+        </div>
+        {% if class_activity_items %}
+        <div class="d-grid gap-2">
+          {% for activity in class_activity_items %}
+          {% set stats = activity_stats.get(activity.id, {}) %}
+          <article class="p-3 border rounded-3 bg-white">
+            <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-start gap-2">
+              <div class="min-w-0">
+                <h4 class="h6 fw-bold mb-1">{{ activity.title }}</h4>
+                <p class="small text-muted mb-2">
+                  {{ activity.subject_name or 'Subject' }} · {{ activity.activity_type or 'Activity' }}
+                  · {{ (activity.marking_period or 1) | marking_period_label }}
+                  {% if activity.due_date %} · Due {{ activity.due_date }}{% endif %}
+                </p>
+                <div class="d-flex flex-wrap gap-2 small">
+                  <span class="badge text-bg-light border">{{ stats.get('submitted_count', 0) }} submitted</span>
+                  <span class="badge {% if stats.get('pending_grade_count', 0) %}text-bg-warning{% else %}text-bg-success{% endif %}">
+                    {{ stats.get('pending_grade_count', 0) }} to review
+                  </span>
+                </div>
+              </div>
+              <a class="btn btn-outline-primary btn-sm flex-shrink-0" href="{{ url_for('activity_detail', assessment_id=activity.id) }}">
+                Review &amp; scan
+              </a>
+            </div>
+          </article>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="text-center py-4 px-2 border rounded-3 bg-white" role="status">
+          <i class="fas fa-clipboard-list d-block fs-3 text-secondary mb-2" aria-hidden="true"></i>
+          <strong>No activities for this class yet</strong>
+          <p class="small text-muted mb-0 mt-1">Use the form to assign the first activity.</p>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <div class="text-center py-4 px-3 border rounded-3 bg-light" role="status">
+    <strong>Choose a class to get started</strong>
+    <p class="small text-muted mb-0 mt-1">You will be able to create activities and open their submission/scanning review screens.</p>
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="alert alert-warning mb-0" role="status">No assigned classes are available for this academic year.</div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if active_tab != 'activities' %}
 <div class="grade-sheet-wrapper" id="grade-sheet">
   <!-- Institutional Header with Dual Side Logos -->
   <div class="sheet-header-card">
@@ -990,6 +1289,7 @@
     </div>
   {% endif %}
 </div>
+{% endif %}
 
 <script>
   function getLetter(total) {

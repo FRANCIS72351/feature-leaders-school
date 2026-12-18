@@ -1253,6 +1253,50 @@ class Submission(db.Model):
     def __repr__(self):
         return f"<Submission ID {self.id} | Assessment ID {self.activity_id} | Student ID {self.student_id} | Graded: {self.is_graded}>"
 
+
+class AssessmentDraft(db.Model):
+    """A reviewable suggestion, separate from the teacher's recorded grade."""
+    __tablename__ = "assessment_drafts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    assessment_id = db.Column(db.Integer, db.ForeignKey('assessments.id', ondelete='CASCADE'), nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('students.id', ondelete='CASCADE'), nullable=False, index=True)
+    submission_id = db.Column(db.Integer, db.ForeignKey('submissions.id', ondelete='SET NULL'), nullable=True)
+    created_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    status = db.Column(db.String(20), nullable=False, default='draft', index=True)
+    draft_score = db.Column(db.Float, nullable=True)
+    ai_confidence = db.Column(db.Float, nullable=True)
+    integrity_flags = db.Column(db.Text, nullable=False, default='[]')
+    extracted_text = db.Column(db.Text, nullable=True)
+    paper_path = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    reviewed_by_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    approved_at = db.Column(db.DateTime, nullable=True)
+
+    assessment = db.relationship("Assessment")
+    student = db.relationship("Student")
+
+    @property
+    def flags(self):
+        import json
+        try:
+            value = json.loads(self.integrity_flags or '[]')
+        except (TypeError, ValueError):
+            return ['Review information could not be read.']
+        return value if isinstance(value, list) else ['Review information could not be read.']
+
+
+class StudentActivityAlert(db.Model):
+    """Private, student-specific activity status notice."""
+    __tablename__ = "student_activity_alerts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('students.id', ondelete='CASCADE'), nullable=False, index=True)
+    assessment_id = db.Column(db.Integer, db.ForeignKey('assessments.id', ondelete='CASCADE'), nullable=False, index=True)
+    message = db.Column(db.String(300), nullable=False)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
 class Announcement(db.Model):
     __tablename__ = "announcements"
 
